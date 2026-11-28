@@ -1,3 +1,4 @@
+import { insideCage, makeCages } from './cage';
 import { CONFIG } from './config';
 
 /**
@@ -65,47 +66,46 @@ export interface Prop {
 const { halfW: HW, zMin: Z0, zMax: Z1 } = CONFIG.arena;
 
 /**
- * The layout below was authored for a 56 x 31 m field. Positions are scaled down (SX, SZ) so the field
- * fills the screen with bigger characters, while the size of things (houses, props, radii) stays.
+ * Layout in world metres. The playable land is about 34 x 24 m: the river village sits along the top
+ * (boardwalk edge at z = -10.5), and the two teams live in diagonally opposite corners, each a
+ * "neighbour" with its own house and chicken coop. Props, mud and the pond are spread in between.
  */
-const SX = 0.62;
-const SZ = 0.75;
 
 /** The river is wadeable and runs along the top edge, from the arena edge down to this z. */
-const RIVER_Z2 = -9.6 * SZ;
+const RIVER_Z2 = -9.2;
+const BOARDWALK_Z = -9.65;
+const STILT_Z = -13.3;
 
 const RAW_ZONES: Zone[] = [
-  // Water
-  // (the river keeps going past the arena edge so the view above the arena is water too)
-  { type: 'water', shape: { k: 'circle', x: 9, z: 6.5, r: 3.0 } },
-  { type: 'water', shape: { k: 'circle', x: 11.6, z: 8.1, r: 2.2 } },
-  // Mud wallows
-  { type: 'mud', shape: { k: 'circle', x: -9, z: 6, r: 2.8 } },
-  { type: 'mud', shape: { k: 'circle', x: 15, z: -2.6, r: 2.6 } },
-  { type: 'mud', shape: { k: 'circle', x: -17, z: 9.4, r: 2.3 } },
-  { type: 'mud', shape: { k: 'circle', x: 3, z: 12, r: 2.4 } },
-  { type: 'mud', shape: { k: 'circle', x: 24, z: 10.5, r: 2.0 } },
-  // Dirt paths
+  // Pond in the middle
+  { type: 'water', shape: { k: 'circle', x: -1.0, z: 7.2, r: 2.7 } },
+  { type: 'water', shape: { k: 'circle', x: 1.6, z: 8.2, r: 1.9 } },
+  // Mud wallows, well apart from each other
+  { type: 'mud', shape: { k: 'circle', x: -9.5, z: 9.0, r: 2.4 } },
+  { type: 'mud', shape: { k: 'circle', x: 8.0, z: -3.6, r: 2.3 } },
+  { type: 'mud', shape: { k: 'circle', x: -3.0, z: 13.0, r: 2.1 } },
+  { type: 'mud', shape: { k: 'circle', x: -15.5, z: 4.5, r: 2.2 } },
+  { type: 'mud', shape: { k: 'circle', x: 15.5, z: 0.8, r: 2.2 } },
+  // Dirt paths: neighbour to neighbour, up to the boardwalk, and to each coop
   {
     type: 'path',
-    shape: { k: 'path', hw: 1.3, pts: [[-22, 0.5], [-12, 1.5], [-4, 0], [4, 0.8], [12, -0.5], [22, 0.5]] },
+    shape: { k: 'path', hw: 1.3, pts: [[-8.0, -2.4], [-7.6, 1.2], [-1, 2.5], [6, 2.5], [8.0, 7.8]] },
   },
-  { type: 'path', shape: { k: 'path', hw: 0.9, pts: [[0.5, 0.3], [0, -5], [0, -10]] } },
-  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[-12, 1.5], [-12, -2.9]] } },
-  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[13, -0.5], [13, -3.5]] } },
-  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[-4, 0], [-3, 8.4]] } },
-  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[16, 3], [18, 8.3]] } },
+  { type: 'path', shape: { k: 'path', hw: 0.9, pts: [[-1, 2.5], [0, -4], [0, -9.0]] } },
+  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[-13.0, -6.4], [-11.8, -4.6], [-8.0, -2.4]] } },
+  { type: 'path', shape: { k: 'path', hw: 0.8, pts: [[13.0, 11.5], [11.8, 9.5], [8.0, 7.8]] } },
   // Boardwalk along the river: joins the dirt path and links the stilt houses
-  { type: 'boardwalk', shape: { k: 'rect', x: 0, z: -10.2, hw: 28.2, hd: 0.8 } },
+  { type: 'boardwalk', shape: { k: 'rect', x: 0, z: BOARDWALK_Z, hw: 24, hd: 0.8 } },
 ];
 
 const RAW_HOUSES: House[] = [
-  { kind: 'stilt', x: -19, z: -15.07, w: 5.0, d: 2.8, roof: 'zinc', wall: '#c99a62', trim: '#6b4426' },
-  { kind: 'stilt', x: -7, z: -15.07, w: 5.6, d: 2.8, roof: 'rust', wall: '#d8c9a4', trim: '#7a3b22' },
-  { kind: 'stilt', x: 7, z: -15.07, w: 5.2, d: 2.8, roof: 'attap', wall: '#b98558', trim: '#5a3a22' },
-  { kind: 'stilt', x: 19, z: -15.07, w: 5.4, d: 2.8, roof: 'zinc', wall: '#9fc4b4', trim: '#4b3a2a' },
-  { kind: 'land', x: -12, z: -5.6, w: 4.8, d: 3.0, roof: 'rust', wall: '#e6d3a3', trim: '#7a4a28' },
-  { kind: 'land', x: 13, z: -6.2, w: 4.6, d: 3.0, roof: 'zinc', wall: '#f0e6cf', trim: '#5f3a20' },
+  { kind: 'stilt', x: -11.8, z: STILT_Z, w: 5.0, d: 2.8, roof: 'zinc', wall: '#c99a62', trim: '#6b4426' },
+  { kind: 'stilt', x: -4.3, z: STILT_Z, w: 5.6, d: 2.8, roof: 'rust', wall: '#d8c9a4', trim: '#7a3b22' },
+  { kind: 'stilt', x: 4.3, z: STILT_Z, w: 5.2, d: 2.8, roof: 'attap', wall: '#b98558', trim: '#5a3a22' },
+  { kind: 'stilt', x: 11.8, z: STILT_Z, w: 5.4, d: 2.8, roof: 'zinc', wall: '#9fc4b4', trim: '#4b3a2a' },
+  // The two neighbours, one per corner: each house sits beside its team's coop
+  { kind: 'land', x: -8.0, z: -6.0, w: 4.8, d: 3.0, roof: 'rust', wall: '#e6d3a3', trim: '#7a4a28' },
+  { kind: 'land', x: 8.0, z: 11.1, w: 4.6, d: 3.0, roof: 'zinc', wall: '#f0e6cf', trim: '#5f3a20' },
 ];
 
 /** Depth of the porch + steps in front of a house, plus the floor lip. */
@@ -114,73 +114,58 @@ export const HOUSE_FRONT = 1.45;
 export const HOUSE_BACK = 0.45;
 
 const RAW_PROPS: Prop[] = [
-  // Coconut palms
+  // Coconut palms, spread around the edges and corners
   ...(
     [
-      [-25.8, -8.6], [-8, -8.6], [25.9, -8.4],
-      [-26, 11.4], [-17, 13.6], [5.6, 13.8], [26, 12], [-10.6, 10.6], [27, 5.8],
+      [4.6, -6.0], [16.3, -6.5], [-3.4, -1.6], [11.0, -5.6], [16.5, 5.0],
+      [-16.4, 13.0], [-11.4, 13.6], [0.2, 14.1], [-5.5, 6.4], [-16.4, 9.2], [4.8, 5.6],
     ] as [number, number][]
   ).map(([x, z], i): Prop => ({ kind: 'palm', x, z, rot: i * 1.7, scale: 0.9 + (i % 4) * 0.12, solids: [[0, 0, 0.45]] })),
   // Banana plants
   ...(
-    [[21.8, 8.2], [-20.5, 4.2]] as [number, number][]
+    [[-16.4, -2.6], [16.4, 7.7], [0.5, 12.0]] as [number, number][]
   ).map(([x, z], i): Prop => ({ kind: 'banana', x, z, rot: i * 2.1, scale: 1 + (i % 3) * 0.1, solids: [[0, 0, 0.55]] })),
   // Tempayan jars
-  { kind: 'jar', x: -8.6, z: -4.2, scale: 1, solids: [[0, 0, 0.42]] },
-  { kind: 'jar', x: 9.2, z: -7.0, scale: 1.1, solids: [[0, 0, 0.45]] },
-  { kind: 'jar', x: -5.8, z: 8.6, scale: 1, solids: [[0, 0, 0.42]] },
+  { kind: 'jar', x: -11.4, z: -2.6, scale: 1, solids: [[0, 0, 0.42]] },
+  { kind: 'jar', x: 11.4, z: 7.7, scale: 1.1, solids: [[0, 0, 0.45]] },
+  { kind: 'jar', x: -5.4, z: 11.0, scale: 1, solids: [[0, 0, 0.42]] },
   // Firewood, crates
-  { kind: 'woodpile', x: -14.8, z: -1.8, rot: 0.3, rect: [0.8, 0.5] },
-  { kind: 'woodpile', x: 21, z: -2.2, rot: -0.2, rect: [0.8, 0.5] },
-  { kind: 'crate', x: 8.6, z: -8.4, solids: [[0, 0, 0.55]] },
-  { kind: 'crate', x: 9.7, z: -8.2, rot: 0.5, scale: 0.8, solids: [[0, 0, 0.45]] },
-  // Washing line between two poles
-  {
-    kind: 'clothesline', x: 2, z: 5, len: 4, scale: 1,
-    solids: [[-2, 0, 0.18], [2, 0, 0.18]],
-  },
+  { kind: 'woodpile', x: -3.2, z: -4.4, rot: 0.3, rect: [0.8, 0.5] },
+  { kind: 'woodpile', x: 2.9, z: 11.7, rot: -0.2, rect: [0.8, 0.5] },
+  { kind: 'crate', x: 11.6, z: -8.0, solids: [[0, 0, 0.55]] },
+  { kind: 'crate', x: 12.7, z: -7.8, rot: 0.5, scale: 0.8, solids: [[0, 0, 0.45]] },
+  // Washing lines in the two yards
+  { kind: 'clothesline', x: -13.4, z: 0.6, len: 4, scale: 1, solids: [[-2, 0, 0.18], [2, 0, 0.18]] },
+  { kind: 'clothesline', x: 12.6, z: 4.5, len: 4, scale: 1, solids: [[-2, 0, 0.18], [2, 0, 0.18]] },
   // Drying fish rack
-  { kind: 'fishrack', x: 4.2, z: -7.6, rect: [1.2, 0.45] },
+  { kind: 'fishrack', x: 7.4, z: -8.0, rect: [1.2, 0.45] },
   // Lamp posts and flag by the boardwalk entrance, bunting strung across the path
-  { kind: 'lamp', x: -2.4, z: -8.6, solids: [[0, 0, 0.2]] },
-  { kind: 'lamp', x: 2.4, z: -8.6, solids: [[0, 0, 0.2]] },
-  { kind: 'bunting', x: 0, z: -8.6, len: 4.8 },
-  { kind: 'flagpole', x: -7.4, z: -8.8, solids: [[0, 0, 0.2]] },
-  { kind: 'lamp', x: 2.4, z: 3.6, solids: [[0, 0, 0.2]] },
-  { kind: 'lamp', x: -21.5, z: -4.6, solids: [[0, 0, 0.2]] },
-  { kind: 'lamp', x: 21.5, z: -4.6, solids: [[0, 0, 0.2]] },
+  { kind: 'lamp', x: -2.4, z: -8.2, solids: [[0, 0, 0.2]] },
+  { kind: 'lamp', x: 2.4, z: -8.2, solids: [[0, 0, 0.2]] },
+  { kind: 'bunting', x: 0, z: -8.2, len: 4.8 },
+  { kind: 'flagpole', x: 3.9, z: -8.2, solids: [[0, 0, 0.2]] },
+  { kind: 'lamp', x: -11.9, z: -4.0, solids: [[0, 0, 0.2]] },
+  { kind: 'lamp', x: 11.9, z: 9.1, solids: [[0, 0, 0.2]] },
+  { kind: 'lamp', x: 6.8, z: -1.2, solids: [[0, 0, 0.2]] },
   // Yard fences
-  { kind: 'fence', x: -9.4, z: 14.4, len: 4, rect: [2, 0.15] },
-  { kind: 'fence', x: 12.5, z: 14.4, len: 4, rect: [2, 0.15] },
+  { kind: 'fence', x: -8.0, z: 14.3, len: 4, rect: [2, 0.15] },
+  { kind: 'fence', x: 13.8, z: -3.8, len: 4, rect: [2, 0.15] },
   // A perahu moored on the river
-  { kind: 'boat', x: -0.5, z: -13.0, scale: 1 },
+  { kind: 'boat', x: -0.3, z: -11.75, scale: 1 },
 ];
-
-function scaleShape(s: Shape): Shape {
-  switch (s.k) {
-    case 'rect':
-      return { k: 'rect', x: s.x * SX, z: s.z * SZ, hw: s.hw * SX, hd: s.hd };
-    case 'circle':
-      return { k: 'circle', x: s.x * SX, z: s.z * SZ, r: s.r };
-    case 'path':
-      return { k: 'path', hw: s.hw, pts: s.pts.map(([x, z]) => [x * SX, z * SZ] as [number, number]) };
-  }
-}
 
 export const ZONES: Zone[] = [
   // The river runs along the top and keeps going past the arena edge (and sideways, behind the far houses).
   { type: 'water', shape: { k: 'rect', x: 0, z: (RIVER_Z2 - 30) / 2, hw: HW + 10, hd: (RIVER_Z2 + 30) / 2 } },
-  ...RAW_ZONES.map((z): Zone => ({ type: z.type, shape: scaleShape(z.shape) })),
+  ...RAW_ZONES,
 ];
 
-export const HOUSES: House[] = RAW_HOUSES.map((h) => ({ ...h, x: h.x * SX, z: h.z * SZ }));
+export const HOUSES: House[] = RAW_HOUSES;
 
-export const PROPS: Prop[] = RAW_PROPS.map((p) => ({
-  ...p,
-  x: p.x * SX,
-  z: p.z * SZ,
-  len: p.kind === 'bunting' && p.len ? p.len * SX : p.len,
-}));
+const CAGE_ZONES = makeCages();
+const inCage = (x: number, z: number) => CAGE_ZONES.some((c) => insideCage(c, x, z, 1.3));
+
+export const PROPS: Prop[] = RAW_PROPS.filter((p) => !inCage(p.x, p.z)); // keep the coops clear
 
 /** The plank walkway along the river (rect centre and half sizes). */
 export const BOARDWALK = ZONES.find((z) => z.type === 'boardwalk')!.shape as Extract<Shape, { k: 'rect' }>;

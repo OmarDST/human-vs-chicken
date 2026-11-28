@@ -1,3 +1,4 @@
+import { bounds } from './bounds';
 import { CONFIG } from './config';
 import { Cage, cageSlot, insideCage, makeCages, pushOutOfCage } from './cage';
 import { Chicken, createChicken, Rng, stepChicken } from './chicken';
@@ -134,14 +135,19 @@ export class World {
 
   private respawn(p: Player): void {
     const cage = this.cages[p.team];
+    // Spawn on the open ground just in front of the team's coop, towards the middle of the map.
     const side = p.team === 0 ? 1 : -1;
-    const xa = cage.x + side * (cage.halfW + 2.5);
-    const xb = cage.x + side * (cage.halfW + 6.5);
-    const spot = pickClear(
-      this.rng,
-      { x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: -6.5, z1: 8 },
-      0.8,
-    ) ?? { x: cage.x + side * (cage.halfW + 3), z: 0 };
+    const dz = p.team === 0 ? 1 : -1;
+    const za = cage.z + dz * (cage.halfD + 1.3);
+    const zb = cage.z + dz * (cage.halfD + 4.5);
+    const xa = cage.x - side * 1.5;
+    const xb = cage.x + side * 7;
+    const spot =
+      pickClear(
+        this.rng,
+        { x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: Math.min(za, zb), z1: Math.max(za, zb) },
+        0.8,
+      ) ?? { x: cage.x, z: za };
     p.x = spot.x;
     p.z = spot.z;
     p.y = 0;
@@ -207,8 +213,8 @@ export class World {
   private spawnChickens(): void {
     this.chickens = [];
     // Dry open ground in the middle of the kampong, well away from the coops and the river.
-    const spanX = CONFIG.cage.offsetX - CONFIG.cage.halfW - 4;
-    const box = { x0: -spanX, x1: spanX, z0: -6.8, z1: CONFIG.arena.zMax - 2 };
+    // Dry open ground between the two corner coops.
+    const box = { x0: -10.5, x1: 10.5, z0: CONFIG.arena.zMin + 1.8, z1: CONFIG.arena.zMax - 1.5 };
     for (let i = 0; i < CONFIG.round.chickens; i++) {
       const spot =
         pickClear(this.rng, box, 0.9, this.chickens, CONFIG.chicken.radius * 3) ??
@@ -221,7 +227,6 @@ export class World {
 
   step(dt: number): void {
     this.tick++;
-    const { halfW, zMin, zMax } = CONFIG.arena;
     const pr = CONFIG.player.radius;
 
     for (const p of this.players.values()) {
@@ -248,8 +253,7 @@ export class World {
       } else if (ev === 'land') {
         this.events.push({ type: 'land', player: p.id, x: p.x, z: p.z });
       }
-      p.x = Math.max(-halfW + pr, Math.min(halfW - pr, p.x));
-      p.z = Math.max(zMin + pr, Math.min(zMax - pr, p.z));
+      bounds.clamp(p, pr);
       // Houses and props are solid: running slides along them, a dive that hits one stops dead.
       const hit = resolveObstacles(p, pr);
       resolveObstacles(p, pr); // second pass settles tight corners between two solids
@@ -258,8 +262,7 @@ export class World {
     this.separatePlayers(active);
     // Pushing players apart must not shove anyone into a wall.
     for (const p of active) {
-      p.x = Math.max(-halfW + pr, Math.min(halfW - pr, p.x));
-      p.z = Math.max(zMin + pr, Math.min(zMax - pr, p.z));
+      bounds.clamp(p, pr);
       resolveObstacles(p, pr);
     }
 

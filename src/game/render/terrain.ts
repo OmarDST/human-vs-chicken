@@ -291,25 +291,5 @@ export function buildScatter(): THREE.Group {
   });
   out.add(stoneMesh);
 
-  // Border bushes outside the fence (bottom, left, right).
-  const bushPos: [number, number, number][] = [];
-  for (let x = -halfW - 3; x <= halfW + 3; x += 2.1) bushPos.push([x + hash(x) * 0.8, halfD + 1.3 + hash(x * 3) * 0.6, 0.9 + hash(x * 5) * 0.7]);
-  for (let z = CONFIG.arena.zMin + 1.7; z <= halfD + 1; z += 2.3) {
-    bushPos.push([-halfW - 1.9 - hash(z) * 0.6, z, 0.9 + hash(z * 5) * 0.7]);
-    bushPos.push([halfW + 1.9 + hash(z * 2) * 0.6, z, 0.9 + hash(z * 7) * 0.7]);
-  }
-  const bushGeo = merged([ico(0.7, 0).translate(0, 0.5, 0), ico(0.55, 0).translate(0.55, 0.38, 0.2), ico(0.5, 0).translate(-0.5, 0.35, -0.2)]);
-  const bushMesh = instanced(bushGeo, mat('#ffffff', 0.9), bushPos.length, true);
-  bushPos.forEach(([x, z, s], i) => {
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(0, hash(i) * 6.28, 0);
-    dummy.scale.setScalar(s);
-    dummy.updateMatrix();
-    dummy.scale.multiplyScalar(0.7);
-    dummy.updateMatrix();
-    bushMesh.setMatrixAt(i, dummy.matrix);
-    bushMesh.setColorAt(i, color.set(i % 3 === 0 ? '#2f8a3e' : i % 3 === 1 ? '#3b9a45' : '#2a7a38'));
-  });
-  out.add(bushMesh);
   return out;
 }

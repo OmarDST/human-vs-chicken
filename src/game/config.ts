@@ -19,15 +19,17 @@ export const CONFIG = {
    * Playfield: x within +-halfW, z from zMin (the river boardwalk) to zMax. About 34 x 21 m, which the tilted
    * camera shows at roughly the shape of a widescreen, so the field fills the screen.
    */
-  arena: { halfW: 17, zMin: -8.5, zMax: 14 },
+  arena: { halfW: 17, zMin: -10.5, zMax: 14 },
 
   cage: {
-    /** Cage centre x offset from the arena centre (team 0 on the left, team 1 on the right). */
-    offsetX: 14.25,
-    /** Cage centre z. */
-    z: 2.75,
-    halfW: 2.4,
-    halfD: 3.4,
+    /**
+     * Cages sit in diagonally opposite corners: team 0 top-left (just below the boardwalk), team 1
+     * bottom-right. `edge` is the gap to the left/right/bottom arena edge, `topInset` the gap below zMin.
+     */
+    edge: 0.4,
+    topInset: 2.0,
+    halfW: 1.7,
+    halfD: 2.1,
   },
 
   /**

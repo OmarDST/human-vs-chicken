@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { bounds } from '../bounds';
 import { CONFIG } from '../config';
 import type { GameEvent, World } from '../world';
 import { Characters } from './characters';
@@ -11,15 +12,15 @@ import { Water } from './water';
 const { halfW: HW, zMin: Z0, zMax: Z1 } = CONFIG.arena;
 
 /**
- * Corners of the region that must stay on screen: the playfield with a small margin, plus a strip of
- * river above the boardwalk so the top stilt houses peek in. Everything else is cropped.
+ * Corners of the region that must stay on screen: the screen edge is the border of the playfield (no
+ * fence), plus a sliver of river above the boardwalk so the stilt houses peek in. Everything else is cropped.
  */
 const FIT_POINTS: THREE.Vector3[] = (() => {
-  const x = HW + 0.5;
+  const x = HW + 0.9;
   const pts: THREE.Vector3[] = [];
   for (const s of [-1, 1]) {
-    pts.push(new THREE.Vector3(s * x, 0, Z1 + 0.6), new THREE.Vector3(s * x, 0, Z0 - 1.6));
-    pts.push(new THREE.Vector3(s * x, 1.2, Z0 - 1.6));
+    pts.push(new THREE.Vector3(s * x, 0, Z1 + 0.7), new THREE.Vector3(s * x, 0, Z0 - 1.2));
+    pts.push(new THREE.Vector3(s * x, 1.2, Z0 - 1.2));
   }
   return pts;
 })();
@@ -147,6 +148,30 @@ export class Renderer {
       target.z -= (off * dist * vTan) / Math.sin(tilt);
     }
     place(dist);
+    this.publishBounds();
+  }
+
+  /** Ground point under a screen position (NDC). */
+  private groundAt(nx: number, ny: number): THREE.Vector3 {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3())!;
+  }
+
+  /** The screen edge is the border: measure the visible ground and let the sim use exactly that. */
+  private publishBounds(): void {
+    const X = 0.9; // leaves room for a name label at the edge
+    const top = 0.8; // keep clear of the scoreboard
+    const bottom = -0.93;
+    const tl = this.groundAt(-X, top);
+    const tr = this.groundAt(X, top);
+    const bl = this.groundAt(-X, bottom);
+    const br = this.groundAt(X, bottom);
+    // Never smaller than the configured arena, so the coops always stay reachable.
+    bounds.zMin = Math.min(CONFIG.arena.zMin, tl.z);
+    bounds.zMax = Math.max(CONFIG.arena.zMax, bl.z);
+    bounds.halfWTop = Math.max(CONFIG.arena.halfW, Math.min(-tl.x, tr.x));
+    bounds.halfWBottom = Math.max(CONFIG.arena.halfW, Math.min(-bl.x, br.x));
   }
 
   handleEvent(e: GameEvent): void {

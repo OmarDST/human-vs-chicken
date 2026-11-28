@@ -12,7 +12,7 @@ export class KeyboardPlayer {
   private jumpCounter = 0;
 
   constructor(private readonly world: World) {
-    this.player = world.addPlayer({ name: 'Keyboard', token: 'local-keyboard', local: true });
+    this.player = world.addPlayer({ name: 'test-player', token: 'local-keyboard', local: true });
     world.setInput(this.player.id, 0, 0, 0);
     window.addEventListener('keydown', this.onDown);
     window.addEventListener('keyup', this.onUp);

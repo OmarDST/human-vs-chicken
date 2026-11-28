@@ -62,7 +62,7 @@ export class Lobby {
         </div>
         <p class="hint">Tap a player to move them to the other team. Dive (jump) into chickens, carry them to your cage.</p>
         <div class="actions">
-          <button class="btn secondary kb">Add keyboard player (WASD + Space)</button>
+          <button class="btn secondary kb">Join as test-player (WASD/arrows + Space)</button>
           <button class="btn start">Start game</button>
         </div>
       </div>`;

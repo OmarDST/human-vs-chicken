@@ -1,3 +1,4 @@
+import { bounds } from './bounds';
 import { CONFIG } from './config';
 import type { TeamId } from '../net/protocol';
 import type { Player } from './player';
@@ -172,11 +173,9 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
     if (c.vy < 0) c.vy = 0;
   }
 
-  const { halfW, zMin, zMax } = CONFIG.arena;
   c.x += c.vx * dt;
   c.z += c.vz * dt;
-  c.x = Math.max(-halfW + cfg.radius, Math.min(halfW - cfg.radius, c.x));
-  c.z = Math.max(zMin + cfg.radius, Math.min(zMax - cfg.radius, c.z));
+  bounds.clamp(c, cfg.radius);
   if (Math.hypot(c.vx, c.vz) > 0.3) c.yaw = Math.atan2(c.vx, c.vz);
 }
 
@@ -184,10 +183,9 @@ const CANDIDATES = 12;
 
 /** How bad it is for a chicken to stand at (x, z): wet, muddy, blocked, against a wall or in a coop. */
 function hazard(x: number, z: number): number {
-  const { halfW, zMin, zMax } = CONFIG.arena;
   let h = CONFIG.chickenTerrainPenalty[terrainAt(x, z)];
   if (blockedAt(x, z, CONFIG.chicken.radius + 0.25)) h += 2.2;
-  if (Math.abs(x) > halfW - 0.8 || z < zMin + 0.8 || z > zMax - 0.8) h += 2;
+  if (bounds.nearEdge(x, z, 0.8)) h += 2;
   for (const cage of CAGES) if (insideCage(cage, x, z, CONFIG.chicken.radius + 0.3)) h += 2;
   return h;
 }

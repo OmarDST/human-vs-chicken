@@ -11,10 +11,11 @@ export interface Cage {
 }
 
 export function makeCages(): [Cage, Cage] {
-  const { offsetX, halfW, halfD, z } = CONFIG.cage;
+  const { edge, topInset, halfW, halfD } = CONFIG.cage;
+  const { halfW: aw, zMin, zMax } = CONFIG.arena;
   return [
-    { team: 0, x: -offsetX, z, halfW, halfD },
-    { team: 1, x: offsetX, z, halfW, halfD },
+    { team: 0, x: -(aw - halfW - edge), z: zMin + topInset + halfD, halfW, halfD },
+    { team: 1, x: aw - halfW - edge, z: zMax - edge - halfD, halfW, halfD },
   ];
 }
 
@@ -35,8 +36,8 @@ export function pushOutOfCage(cage: Cage, pos: { x: number; z: number }, radius:
   else pos.z = cage.z + (dz >= 0 ? hd : -hd);
 }
 
-const COLS = 3;
-const ROWS = 5;
+const COLS = 4;
+const ROWS = 4;
 
 /** Tidy grid slot inside the cage for the n-th caged chicken. */
 export function cageSlot(cage: Cage, n: number): { x: number; z: number } {

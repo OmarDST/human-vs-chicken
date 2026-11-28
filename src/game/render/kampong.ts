@@ -18,7 +18,7 @@ export interface Kampong {
   signs: THREE.Sprite[];
 }
 
-const { halfW: HW, zMin: Z0, zMax: Z1 } = CONFIG.arena;
+const { halfW: HW } = CONFIG.arena;
 
 function boardwalk(root: THREE.Group): void {
   const x0 = BOARDWALK.x - BOARDWALK.hw;
@@ -111,30 +111,14 @@ function coop(root: THREE.Group, cage: Cage, signs: THREE.Sprite[]): void {
 
   // Name board on two posts at the back.
   const bx = outer - inward * 0.0;
-  for (const s of [-1, 1]) put(g, cyl(0.08, 0.1, 2.5, 6), mat(C.woodDark, 0.9), bx, 1.25, s * 1.6);
-  put(g, box(0.12, 0.8, 3.6), mat('#5a3a22', 0.85), bx, 2.55, 0);
-  put(g, box(0.14, 0.62, 3.4), team, bx + inward * 0.02, 2.55, 0);
-  const sign = makeLabel(CONFIG.colors.teamNames[cage.team], teamColor, 3.6, 0.9);
-  sign.position.set(cage.x + bx, 3.35, cage.z);
+  const bh = hd - 0.4;
+  for (const s of [-1, 1]) put(g, cyl(0.08, 0.1, 2.5, 6), mat(C.woodDark, 0.9), bx, 1.25, s * bh);
+  put(g, box(0.12, 0.8, bh * 2 + 0.4), mat('#5a3a22', 0.85), bx, 2.55, 0);
+  put(g, box(0.14, 0.62, bh * 2 + 0.2), team, bx + inward * 0.02, 2.55, 0);
+  const sign = makeLabel(CONFIG.colors.teamNames[cage.team], teamColor, 3.2, 0.8);
+  // Floats over the pen's centre so it never sits on the screen edge.
+  sign.position.set(cage.x + bx + inward * 1.2, 3.1, cage.z);
   signs.push(sign);
-}
-
-function perimeter(root: THREE.Group): void {
-  const post = mat(C.woodMid, 0.9);
-  const rail = mat(C.woodLight, 0.9);
-  const run = (ax: number, az: number, bx: number, bz: number) => {
-    const len = Math.hypot(bx - ax, bz - az);
-    const n = Math.round(len / 1.7);
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      put(root, cyl(0.07, 0.08, 1.0, 5), post, ax + (bx - ax) * t, 0.5, az + (bz - az) * t);
-      put(root, ico(0.09), mat('#7a4a26', 0.9), ax + (bx - ax) * t, 1.03, az + (bz - az) * t);
-    }
-    for (const y of [0.4, 0.78]) between(root, rail, new THREE.Vector3(ax, y, az), new THREE.Vector3(bx, y, bz), 0.045, 5);
-  };
-  run(-HW - 0.2, Z1 + 0.2, HW + 0.2, Z1 + 0.2);
-  run(-HW - 0.2, Z0 + 1.4, -HW - 0.2, Z1 + 0.2);
-  run(HW + 0.2, Z0 + 1.4, HW + 0.2, Z1 + 0.2);
 }
 
 const hill = (root: THREE.Group, x: number, z: number, sx: number, sy: number, sz: number, color: string) => {
@@ -213,7 +197,6 @@ export function buildKampong(): Kampong {
   }
 
   for (const cage of makeCages()) coop(staticRoot, cage, signs);
-  perimeter(staticRoot);
   backdrop(staticRoot, animated);
 
   return { statics: bake(staticRoot), dynamics, animated, signs };

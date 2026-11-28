@@ -198,10 +198,11 @@ test('depositing in the own cage scores; the other cage does not', () => {
   c.carrier = p.id;
   p.carrying = c.id;
   p.x = w.cages[1].x;
-  p.z = 0;
+  p.z = w.cages[1].z;
   w.step(DT);
   assert.equal(w.scores[0], 0, 'enemy cage must not score');
   p.x = w.cages[0].x;
+  p.z = w.cages[0].z;
   w.step(DT);
   assert.equal(w.scores[0], 1);
   assert.equal(c.state, 'caged');
@@ -320,12 +321,12 @@ test('fleeing chickens never leave the arena or enter a cage, even when cornered
   const p = w.addPlayer({ name: 'a', token: 'token-aaaa', team: 0 });
   w.start();
   for (const c of w.chickens) {
-    c.x = CONFIG.arena.halfW - 2;
+    c.x = -(CONFIG.arena.halfW - 2); // free corner (cages sit in the other two)
     c.z = CONFIG.arena.zMax - 2;
   }
   for (let i = 0; i < 300; i++) {
     // hunter orbits the chickens without diving
-    p.x = CONFIG.arena.halfW - 6 + Math.sin(i / 10) * 2;
+    p.x = -(CONFIG.arena.halfW - 6) + Math.sin(i / 10) * 2;
     p.z = CONFIG.arena.zMax - 6 + Math.cos(i / 10) * 2;
     w.step(DT);
     for (const c of w.chickens) {
@@ -403,11 +404,11 @@ console.log('kampong terrain');
 test('terrain lookup: priorities and zones', () => {
   assert.equal(terrainAt(0, BOARDWALK.z), 'boardwalk', 'boardwalk over the river');
   assert.equal(terrainAt(0, BOARDWALK.z, true), 'water', 'water under the boardwalk');
-  assert.equal(terrainAt(-10, -10), 'water');
-  assert.equal(terrainAt(-9 * 0.75, 6 * 0.75), 'mud');
-  assert.equal(terrainAt(9 * 0.75, 6.5 * 0.75), 'water', 'village pond');
-  assert.equal(terrainAt(0, 0.3), 'path');
-  assert.equal(terrainAt(-17, 3), 'grass');
+  assert.equal(terrainAt(-10, -12), 'water');
+  assert.equal(terrainAt(-9.5, 9), 'mud');
+  assert.equal(terrainAt(-1, 7.2), 'water', 'village pond');
+  assert.equal(terrainAt(0, 2.5), 'path');
+  assert.equal(terrainAt(-17, -1), 'grass');
 });
 
 /** Distance covered in `sec` seconds of full-speed running on a fixed terrain. */
@@ -445,7 +446,7 @@ test('cannot dive while wading in water', () => {
   assert.equal(p.state, 'dive');
 });
 test('obstacles push circles out (houses and props are solid)', () => {
-  const h = HOUSES[4]; // land house
+  const h = HOUSES[5]; // land house
   const fp = houseFootprint(h);
   const pos = { x: fp.x, z: fp.z };
   assert.ok(resolveObstacles(pos, 0.5), 'inside a house gets pushed');
