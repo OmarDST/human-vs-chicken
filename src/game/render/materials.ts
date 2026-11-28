@@ -16,6 +16,13 @@ export function mat(color: string, roughness = 0.85, metalness = 0, extra: THREE
   return m;
 }
 
+/**
+ * Materials that light up at night. They are shared (so baked scenery uses the very same instance) and
+ * `DayNight` changes their emissive intensity over the round.
+ */
+export const lampGlow = mat('#ffe08a', 0.4, 0, { emissive: new THREE.Color('#ffb52e'), emissiveIntensity: 0.2 });
+export const windowGlass = mat('#26343d', 0.3, 0.1, { emissive: new THREE.Color('#ffb347'), emissiveIntensity: 0 });
+
 /** Kampong palette. */
 export const C = {
   woodDark: '#5e3b20',

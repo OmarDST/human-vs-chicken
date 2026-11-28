@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Prop } from '../map';
 import { between, box, cone, cyl, hash, ico, put, span } from './geo';
-import { C, mat } from './materials';
+import { C, lampGlow, mat } from './materials';
 import { WATER_Y } from './terrain';
 
 /** Things that move: updated every frame, not baked. */
@@ -158,8 +158,7 @@ function lamp(): THREE.Group {
   const wood = mat(C.woodDark, 0.9);
   put(g, cyl(0.08, 0.11, 2.6, 6), wood, 0, 1.3, 0);
   put(g, box(0.5, 0.06, 0.06), wood, 0.2, 2.45, 0);
-  const glow = mat('#ffe08a', 0.4, 0, { emissive: new THREE.Color('#ffb52e'), emissiveIntensity: 1.5 });
-  put(g, cyl(0.12, 0.14, 0.32, 6), glow, 0.4, 2.25, 0);
+  put(g, cyl(0.12, 0.14, 0.32, 6), lampGlow, 0.4, 2.25, 0);
   put(g, cone(0.17, 0.16, 6), mat('#3b2a1c', 0.8), 0.4, 2.49, 0);
   return g;
 }

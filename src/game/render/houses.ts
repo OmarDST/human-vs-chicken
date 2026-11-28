@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOUSE_BACK, HOUSE_FRONT, type House } from '../map';
 import { box, cyl, hash, put, span } from './geo';
-import { C, mat } from './materials';
+import { C, lampGlow, mat, windowGlass } from './materials';
 
 /** Triangle in the z/y plane (extruded along x): back eave, front eave, ridge. */
 function gableGeo(zBack: number, zFront: number, rise: number, thick: number): THREE.BufferGeometry {
@@ -76,7 +76,7 @@ export function buildHouse(h: House, variant = 0): THREE.Group {
   span(g, pale, doorX - 0.03, wallBase + 0.04, zw + 0.07, doorX + 0.03, wallBase + 1.55, zw + 0.085); // door split
   const win = (x: number, z: number, faceZ: number) => {
     span(g, trim, x - 0.5, wallBase + 0.75, z, x + 0.5, wallBase + 1.55, z + faceZ * 0.05);
-    span(g, mat('#26343d', 0.3, 0.1), x - 0.4, wallBase + 0.85, z + faceZ * 0.03, x + 0.4, wallBase + 1.45, z + faceZ * 0.07);
+    span(g, windowGlass, x - 0.4, wallBase + 0.85, z + faceZ * 0.03, x + 0.4, wallBase + 1.45, z + faceZ * 0.07);
     span(g, trim, x - 0.02, wallBase + 0.85, z + faceZ * 0.07, x + 0.02, wallBase + 1.45, z + faceZ * 0.08);
     // two open shutters
     for (const s of [-1, 1]) put(g, box(0.4, 0.78, 0.04), mat(variant % 2 ? '#3f7f6a' : '#7f3f2a', 0.85), x + s * 0.68, wallBase + 1.15, z + faceZ * 0.25, 0, s * faceZ * 0.9, 0);
@@ -154,7 +154,7 @@ export function buildHouse(h: House, variant = 0): THREE.Group {
 
   // --- little life: hanging lantern, plant pot, rain jar ---
   put(g, box(0.02, 0.35, 0.02), dark, doorX + 0.9, eaveY - 0.18, porchZ - 0.15);
-  put(g, cyl(0.1, 0.12, 0.26, 6), mat('#ffd36a', 0.4, 0, { emissive: new THREE.Color('#ffae2e'), emissiveIntensity: 1.3 }), doorX + 0.9, eaveY - 0.5, porchZ - 0.15);
+  put(g, cyl(0.1, 0.12, 0.26, 6), lampGlow, doorX + 0.9, eaveY - 0.5, porchZ - 0.15);
   put(g, cyl(0.16, 0.12, 0.26, 6), mat(C.terracotta, 0.7), xE - 0.4, floorY + 0.19, porchZ - 0.5);
   put(g, new THREE.IcosahedronGeometry(0.22, 0), mat(C.leafLight, 0.8), xE - 0.4, floorY + 0.5, porchZ - 0.5);
   if (variant % 2 === 0 && !stilt) {

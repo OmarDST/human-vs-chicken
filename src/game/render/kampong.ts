@@ -5,7 +5,7 @@ import { BOARDWALK, HOUSES, PROPS, type House } from '../map';
 import { bake, between, box, cone, cyl, hash, ico, put, span } from './geo';
 import { buildHouse } from './houses';
 import { makeLabel } from './labels';
-import { C, mat } from './materials';
+import { C, lampGlow, mat } from './materials';
 import { buildProp, type Animated } from './props';
 
 export interface Kampong {
@@ -108,6 +108,10 @@ function coop(root: THREE.Group, cage: Cage, signs: THREE.Sprite[]): void {
   for (let i = 1; i < N; i++) {
     put(g, tri, mat(i % 2 ? teamColor : '#fff4d6', 0.9, 0, { side: THREE.DoubleSide }), inner, garland[i].y - 0.14, garland[i].z, 0, Math.PI / 2, Math.PI);
   }
+
+  // Hanging lantern in the middle of the garland (lit at night).
+  put(g, box(0.02, 0.3, 0.02), mat(C.woodDark, 0.9), inner, 1.85, 0);
+  put(g, cyl(0.1, 0.12, 0.26, 6), lampGlow, inner, 1.6, 0);
 
   // Name board on two posts at the back.
   const bx = outer - inward * 0.0;
