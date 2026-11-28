@@ -11,9 +11,10 @@ const fmt = (sec: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** In-game overlay on the host screen: scores, timer, event toasts, results. */
+/** In-game host UI: scoreboard (lives in the footer), event toasts, results overlay. */
 export class Hud {
   private readonly el: HTMLElement;
+  private readonly board: HTMLElement;
   private readonly s0: HTMLElement;
   private readonly s1: HTMLElement;
   private readonly timer: HTMLElement;
@@ -28,16 +29,20 @@ export class Hud {
     root: HTMLElement,
     private readonly world: World,
     handlers: HudHandlers,
+    scoreHost: HTMLElement,
   ) {
     this.el = document.createElement('div');
     this.el.className = 'hud';
     this.el.hidden = true;
+    this.board = document.createElement('div');
+    this.board.className = 'scoreboard';
+    this.board.hidden = true;
+    this.board.innerHTML = `
+      <div class="score s0"></div>
+      <div class="center"><div class="timer"></div><div class="left"></div></div>
+      <div class="score s1"></div>`;
+    scoreHost.appendChild(this.board);
     this.el.innerHTML = `
-      <div class="scoreboard">
-        <div class="score s0"></div>
-        <div class="center"><div class="timer"></div><div class="left"></div></div>
-        <div class="score s1"></div>
-      </div>
       <div class="toasts"></div>
       <div class="overlay end" hidden>
         <div class="panel">
@@ -51,10 +56,10 @@ export class Hud {
       </div>`;
     root.appendChild(this.el);
 
-    this.s0 = this.el.querySelector('.s0')!;
-    this.s1 = this.el.querySelector('.s1')!;
-    this.timer = this.el.querySelector('.timer')!;
-    this.left = this.el.querySelector('.left')!;
+    this.s0 = this.board.querySelector('.s0')!;
+    this.s1 = this.board.querySelector('.s1')!;
+    this.timer = this.board.querySelector('.timer')!;
+    this.left = this.board.querySelector('.left')!;
     this.toasts = this.el.querySelector('.toasts')!;
     this.end = this.el.querySelector('.end')!;
     this.endTitle = this.el.querySelector('.end-title')!;
@@ -68,6 +73,7 @@ export class Hud {
 
   setVisible(visible: boolean): void {
     this.el.hidden = !visible;
+    this.board.hidden = !visible;
   }
 
   update(): void {

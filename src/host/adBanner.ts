@@ -1,16 +1,22 @@
 import { CONFIG } from '../game/config';
 
 /**
- * Slim ad strip along the bottom of the host screen. Set `CONFIG.ads.image` (and `link`) to show
- * a real banner; until then it renders a placeholder slot. The stage is sized to the space above it.
+ * Slim footer along the bottom of the host screen: the scoreboard sits on the left (returned so the HUD
+ * can mount into it) and the ad on the right. Set `CONFIG.ads.image` (and `link`) to show a real banner;
+ * until then it renders a placeholder slot. The stage is sized to the space above the footer.
  */
-export function mountAdBanner(host: HTMLElement): void {
+export function mountFooter(host: HTMLElement): HTMLElement {
   const ads = CONFIG.ads;
-  host.style.setProperty('--footer-h', ads.enabled ? `${ads.height}px` : '0px');
-  if (!ads.enabled) return;
+  host.style.setProperty('--footer-h', `${ads.height}px`);
 
   const footer = document.createElement('footer');
   footer.className = 'ad-footer';
+  const left = document.createElement('div');
+  left.className = 'footer-left';
+  footer.appendChild(left);
+  host.appendChild(footer);
+  if (!ads.enabled) return left;
+
   const slot = document.createElement(ads.link ? 'a' : 'div');
   slot.className = 'ad-slot';
   if (slot instanceof HTMLAnchorElement) {
@@ -32,5 +38,5 @@ export function mountAdBanner(host: HTMLElement): void {
   tag.className = 'ad-tag';
   tag.textContent = 'Ad';
   footer.append(slot, tag);
-  host.appendChild(footer);
+  return left;
 }

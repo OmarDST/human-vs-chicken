@@ -19,7 +19,7 @@ const vibrate = (pattern: number | number[]) => {
 export function mountController(root: HTMLElement, room: string | null, useStun: boolean): void {
   root.innerHTML = '';
   if (!room) {
-    root.innerHTML = `<div class="join-screen"><h1>Chicken Catch</h1>
+    root.innerHTML = `<div class="join-screen"><h1>Human vs Chicken</h1>
       <p>No game found in this link. Scan the QR code shown on the main screen.</p></div>`;
     return;
   }
@@ -35,7 +35,7 @@ function showJoinScreen(root: HTMLElement, room: string, useStun: boolean): void
   const saved = localStorage.getItem(NAME_KEY) ?? '';
   root.innerHTML = `
     <div class="join-screen">
-      <h1>Chicken Catch</h1>
+      <h1>Human vs Chicken</h1>
       <p>Enter a name and join the game.</p>
       <input class="name" maxlength="${CONFIG.nameMax}" placeholder="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="go" />
       <button class="btn join">Join</button>

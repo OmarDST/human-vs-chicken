@@ -79,7 +79,8 @@ body {
   height: var(--footer-h);
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 4px 12px;
   background: linear-gradient(#5a3a22, #3b2514);
   border-top: 3px solid #c28a52;
@@ -89,7 +90,8 @@ body {
   align-items: center;
   justify-content: center;
   height: 100%;
-  width: min(728px, 100%);
+  flex: 0 1 728px;
+  min-width: 0;
   border-radius: 6px;
   overflow: hidden;
   color: inherit;
@@ -263,45 +265,60 @@ body {
   position: absolute;
   inset: 0;
 }
+.footer-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
 .scoreboard {
-  position: absolute;
-  top: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: stretch;
-  gap: 0.6rem;
+  gap: 0.4rem;
+  height: 100%;
   font-weight: 800;
 }
+.scoreboard[hidden] {
+  display: none;
+}
 .score {
-  padding: 0.5rem 1.2rem;
-  font-size: 1.8rem;
-  border-radius: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.9rem;
+  font-size: 1.15rem;
+  border-radius: 0.6rem;
   background: var(--team);
-  border: 3px solid rgba(255, 236, 190, 0.85);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
-  min-width: 9rem;
-  text-align: center;
+  border: 2px solid rgba(255, 236, 190, 0.85);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  min-width: 6rem;
+  white-space: pre;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 .center {
-  padding: 0.3rem 1rem;
-  border-radius: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0.8rem;
+  border-radius: 0.6rem;
   background: linear-gradient(#6a4526, #46291a);
-  border: 3px solid #c28a52;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+  border: 2px solid #c28a52;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
   text-align: center;
+  line-height: 1.1;
 }
 .timer {
-  font-size: 1.9rem;
+  font-size: 1.35rem;
   font-variant-numeric: tabular-nums;
 }
 .timer.urgent {
   color: #ff6b6b;
 }
 .left {
-  font-size: 0.75rem;
+  font-size: 0.62rem;
   opacity: 0.8;
+  white-space: nowrap;
 }
 .toasts {
   position: absolute;

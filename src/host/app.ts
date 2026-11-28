@@ -2,7 +2,7 @@ import { CONFIG } from '../game/config';
 import { Renderer } from '../game/render/scene';
 import { World } from '../game/world';
 import { HostNet } from '../net/host';
-import { mountAdBanner } from './adBanner';
+import { mountFooter } from './adBanner';
 import { Hud } from './hud';
 import { KeyboardPlayer } from './keyboard';
 import { Lobby } from './lobby';
@@ -13,7 +13,7 @@ export function mountHost(root: HTMLElement): void {
   const useStun = params.get('stun') === '1';
 
   root.innerHTML = '<div class="host"><div class="stage"></div><div class="ui"></div></div>';
-  mountAdBanner(root.querySelector<HTMLElement>('.host')!);
+  const scoreHost = mountFooter(root.querySelector<HTMLElement>('.host')!);
   const stage = root.querySelector<HTMLElement>('.stage')!;
   const ui = root.querySelector<HTMLElement>('.ui')!;
 
@@ -35,7 +35,7 @@ export function mountHost(root: HTMLElement): void {
   const hud = new Hud(ui, world, {
     onPlayAgain: () => world.start(),
     onBackToLobby: () => world.toLobby(),
-  });
+  }, scoreHost);
 
   const showPhase = () => {
     lobby.setVisible(world.phase === 'lobby');

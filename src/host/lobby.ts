@@ -43,7 +43,7 @@ export class Lobby {
     this.el.className = 'overlay lobby';
     this.el.innerHTML = `
       <div class="panel">
-        <h1>Chicken Catch</h1>
+        <h1>Human vs Chicken</h1>
         <p class="sub">Tangkap Ayam! Scan with your phone to join. Same Wi-Fi as this screen.</p>
         <div class="lobby-body">
           <div class="qr-col">

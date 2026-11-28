@@ -104,7 +104,7 @@ export class Renderer {
   /**
    * Places the camera at a fixed tilt so the playfield fills the stage whatever its shape:
    * binary search on distance until the key points touch the screen edges (keeping some headroom
-   * for the scoreboard), and re-centre vertically.
+   * for the stage edges), and re-centre vertically.
    */
   private fitCamera(): void {
     const tilt = THREE.MathUtils.degToRad(56);
@@ -143,8 +143,8 @@ export class Renderer {
       dist = hi;
       place(dist);
       const e = extents();
-      // Allowed band is [-0.93, 0.91]: a little more room on top for the HUD.
-      const off = (e.yMax + e.yMin) / 2 - -0.01;
+      // Allowed band is [-0.92, 0.92].
+      const off = (e.yMax + e.yMin) / 2;
       target.z -= (off * dist * vTan) / Math.sin(tilt);
     }
     place(dist);
@@ -161,7 +161,7 @@ export class Renderer {
   /** The screen edge is the border: measure the visible ground and let the sim use exactly that. */
   private publishBounds(): void {
     const X = 0.9; // leaves room for a name label at the edge
-    const top = 0.8; // keep clear of the scoreboard
+    const top = 0.9;
     const bottom = -0.93;
     const tl = this.groundAt(-X, top);
     const tr = this.groundAt(X, top);

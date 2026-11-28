@@ -49,7 +49,7 @@ export const CONFIG = {
   /** Footer ad slot on the host screen. Set `image` (and `link`) to show a real banner. */
   ads: {
     enabled: true,
-    height: 56,
+    height: 60,
     image: '',
     link: '',
     label: 'Iklan / Your ad here',
