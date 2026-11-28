@@ -1,0 +1,441 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1b2a1b;
+  color: #fff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+#app {
+  position: fixed;
+  inset: 0;
+}
+[hidden] {
+  display: none !important;
+}
+
+.btn {
+  font: inherit;
+  font-weight: 700;
+  font-size: 1.1rem;
+  padding: 0.7em 1.4em;
+  border: 0;
+  border-radius: 0.8em;
+  background: #ffcc33;
+  color: #3a2a00;
+  cursor: pointer;
+}
+.btn.secondary {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- host ---------- */
+.stage,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ui .overlay,
+.ui .hud {
+  pointer-events: none;
+}
+.ui button {
+  pointer-events: auto;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 20, 10, 0.45);
+}
+.panel {
+  background: rgba(20, 30, 20, 0.88);
+  border-radius: 1.2rem;
+  padding: 1.6rem 2rem;
+  max-width: min(960px, 94vw);
+  text-align: center;
+  backdrop-filter: blur(6px);
+}
+.panel h1 {
+  margin: 0 0 0.2rem;
+  font-size: 2.2rem;
+}
+.sub,
+.hint {
+  margin: 0.2rem 0 1rem;
+  opacity: 0.8;
+}
+.lobby-body {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.qr-col {
+  width: 280px;
+}
+.qr {
+  background: #fff;
+  border-radius: 0.6rem;
+  width: 280px;
+  height: 280px;
+}
+.url-row {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.url-row .btn {
+  padding: 0.3em 0.8em;
+  font-size: 0.85rem;
+}
+.join-url {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.3em 0.5em;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0.4rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* Panels sit inside a click-through layer; make their contents interactive/selectable. */
+.ui .panel {
+  pointer-events: auto;
+  user-select: text;
+}
+.warn {
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  background: #7a2d00;
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+}
+.signal {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+.signal.ok {
+  color: #8dffa0;
+}
+.signal.connecting,
+.signal.lost {
+  color: #ffd27a;
+}
+.teams {
+  display: flex;
+  gap: 1rem;
+  min-width: 320px;
+}
+.team {
+  flex: 1;
+  min-width: 150px;
+  min-height: 200px;
+  padding: 0.7rem;
+  border-radius: 0.8rem;
+  border-top: 6px solid var(--team);
+  background: rgba(255, 255, 255, 0.07);
+  text-align: left;
+}
+.team h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.1rem;
+  color: var(--team);
+}
+.chip {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.4rem;
+  padding: 0.45rem 0.7rem;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 0;
+  border-left: 10px solid var(--c);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.chip.offline {
+  opacity: 0.45;
+}
+.actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+}
+.scoreboard {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  font-weight: 800;
+}
+.score {
+  padding: 0.5rem 1.2rem;
+  font-size: 1.8rem;
+  border-radius: 0.8rem;
+  background: var(--team);
+  min-width: 9rem;
+  text-align: center;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+.center {
+  padding: 0.3rem 1rem;
+  border-radius: 0.8rem;
+  background: rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+.timer {
+  font-size: 1.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.timer.urgent {
+  color: #ff6b6b;
+}
+.left {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+.toasts {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.toast {
+  padding: 0.4rem 0.8rem;
+  background: rgba(0, 0, 0, 0.6);
+  border-left: 5px solid #fff;
+  border-radius: 0.4rem;
+  font-size: 0.95rem;
+}
+.end-title {
+  font-size: 3rem !important;
+}
+.end-score {
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+/* ---------- controller (phone) ---------- */
+body.controller {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+.join-screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 1rem;
+  text-align: center;
+}
+.join-screen h1 {
+  margin: 0;
+}
+.join-screen p {
+  margin: 0;
+  opacity: 0.8;
+}
+.join-screen .name {
+  font: inherit;
+  font-size: 1.2rem;
+  padding: 0.7em 1em;
+  border-radius: 0.7em;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  text-align: center;
+  width: min(320px, 90vw);
+  /* body disables selection/touch gestures for the pad; inputs must opt back in or
+     iOS Safari will not let you type */
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.pad {
+  position: absolute;
+  inset: 0;
+  --team: #888;
+  --me: #888;
+  background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--team) 55%, #101510), #101510 70%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.pad.offline {
+  filter: grayscale(0.7);
+}
+.topbar {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.who {
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: var(--me);
+  font-weight: 700;
+  min-width: 4rem;
+}
+.scorebar {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  font-weight: 800;
+  font-size: 1.3rem;
+}
+.scorebar .s0 {
+  color: #ff7b80;
+}
+.scorebar .s1 {
+  color: #7db4ff;
+}
+.scorebar .timer {
+  font-size: 1rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.link {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.link[data-state='lost'],
+.link[data-state='connecting'] {
+  color: #ffd27a;
+}
+.banner {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(80vw, 520px);
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: 700;
+  padding: 0.6rem 1rem;
+  border-radius: 0.8rem;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.lobbyctl {
+  position: absolute;
+  top: 55%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.stick-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 55%;
+  touch-action: none;
+}
+.stick-base {
+  position: fixed;
+  width: 128px;
+  height: 128px;
+  margin: -64px 0 0 -64px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.stick-knob {
+  position: absolute;
+  left: 36px;
+  top: 36px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+}
+.jump-btn {
+  position: absolute;
+  right: 6vw;
+  bottom: 12vh;
+  width: clamp(110px, 28vh, 170px);
+  height: clamp(110px, 28vh, 170px);
+  border-radius: 50%;
+  border: 0;
+  font: inherit;
+  font-weight: 900;
+  font-size: 1.3rem;
+  letter-spacing: 0.05em;
+  color: #3a2a00;
+  background: #ffcc33;
+  box-shadow: 0 8px 0 #b38600;
+  touch-action: none;
+}
+.jump-btn.down {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 #b38600;
+}
+.rotate-hint {
+  display: none;
+  position: absolute;
+  bottom: 1rem;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  opacity: 0.7;
+  pointer-events: none;
+}
+@media (orientation: portrait) {
+  .rotate-hint {
+    display: block;
+  }
+  .jump-btn {
+    bottom: 18vh;
+  }
+}
