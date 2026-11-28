@@ -123,6 +123,17 @@ export class Effects {
         this.burst('spark', e.x, e.z, 10, 3, 4, 0.22, 0.8, 1.2);
         break;
       }
+      case 'propHit': {
+        const gy = groundY(e.x, e.z) + 0.1;
+        const n = Math.min(10, 3 + Math.round(e.strength));
+        if (e.part === 'trunk') this.burst('grass', e.x, e.z, n, 2.2, 2.4, 0.16, 0.9, 2.6);
+        else if (e.part === 'body') this.burst('dust', e.x, e.z, n, 2, 1, 0.26, 0.5, gy);
+        else if (e.part === 'pole') this.burst('dust', e.x, e.z, 4, 1.4, 0.8, 0.2, 0.4, gy + 1.5);
+        break;
+      }
+      case 'coconut':
+        this.burst('grass', e.x, e.z, 8, 2.4, 2.4, 0.15, 0.9, 3.2);
+        break;
       default:
         break;
     }

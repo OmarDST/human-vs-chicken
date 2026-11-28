@@ -22,7 +22,7 @@ function blade(parent: THREE.Object3D, material: THREE.Material, a: THREE.Vector
   m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r, u, f));
 }
 
-function palm(): THREE.Group {
+function palm(interactive: boolean): THREE.Group {
   const g = new THREE.Group();
   const trunk = mat(C.trunk, 0.95);
   const ring = mat('#6f5334', 0.95);
@@ -55,8 +55,11 @@ function palm(): THREE.Group {
       pitch -= 0.5;
     }
   }
+  // Interactive palms keep their coconuts separate so they can drop off one by one.
+  const nuts = new THREE.Group();
   const nut = mat('#5a4326', 0.8);
-  for (let k = 0; k < 3; k++) put(g, ico(0.16), nut, top.x + Math.cos(k * 2.1) * 0.22, top.y - 0.18, Math.sin(k * 2.1) * 0.22);
+  for (let k = 0; k < 3; k++) put(interactive ? nuts : g, ico(0.16), nut, top.x + Math.cos(k * 2.1) * 0.22, top.y - 0.18, Math.sin(k * 2.1) * 0.22);
+  g.userData.nuts = nuts;
   return g;
 }
 
@@ -116,7 +119,7 @@ function crate(): THREE.Group {
   return g;
 }
 
-function clothesline(len: number): THREE.Group {
+function clothesline(len: number, interactive: boolean): THREE.Group {
   const g = new THREE.Group();
   const pole = mat(C.bambooDark, 0.9);
   const rope = mat(C.rope, 1);
@@ -125,12 +128,20 @@ function clothesline(len: number): THREE.Group {
   for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(-len / 2 + (i / 6) * len, 2.35 - Math.sin((i / 6) * Math.PI) * 0.18, 0));
   for (let i = 0; i < 6; i++) between(g, rope, pts[i], pts[i + 1], 0.015, 3);
   const colors = ['#d94f6a', '#3b82c4', '#e8c43a', '#4aa86a', '#f4eee0'];
+  // Each shirt hangs from its own pivot on the rope so it can swing.
+  const shirts: THREE.Group[] = [];
   for (let i = 0; i < 5; i++) {
     const x = -len / 2 + 0.5 + i * ((len - 1) / 4);
     const hgt = i % 2 ? 0.9 : 0.65;
-    put(g, box(0.5, hgt, 0.03), mat(colors[i], 0.95, 0, { side: THREE.DoubleSide }), x, 2.18 - Math.sin(((x + len / 2) / len) * Math.PI) * 0.18 - hgt / 2, 0, 0, 0, (i - 2) * 0.03);
-    if (i % 2 === 0) put(g, box(0.5, 0.08, 0.035), mat('#ffffff', 0.9), x, 2.05 - hgt * 0.5, 0);
+    const top = 2.18 - Math.sin(((x + len / 2) / len) * Math.PI) * 0.18;
+    const pivot = new THREE.Group();
+    pivot.position.set(x, top, 0);
+    put(pivot, box(0.5, hgt, 0.03), mat(colors[i], 0.95, 0, { side: THREE.DoubleSide }), 0, -hgt / 2, 0, 0, 0, (i - 2) * 0.03);
+    if (i % 2 === 0) put(pivot, box(0.5, 0.08, 0.035), mat('#ffffff', 0.9), 0, -hgt * 0.5 - 0.13, 0);
+    shirts.push(pivot);
+    if (!interactive) g.add(pivot);
   }
+  g.userData.shirts = shirts;
   return g;
 }
 
@@ -280,11 +291,11 @@ export function boat(): { group: THREE.Group; anim: Animated } {
 }
 
 /** Builds one prop at its map position. Animated props are returned through `animated`. */
-export function buildProp(p: Prop, animated: Animated[]): THREE.Group {
+export function buildProp(p: Prop, animated: Animated[], interactive = false): THREE.Group {
   let g: THREE.Group;
   switch (p.kind) {
     case 'palm':
-      g = palm();
+      g = palm(interactive);
       break;
     case 'banana':
       g = banana();
@@ -299,7 +310,7 @@ export function buildProp(p: Prop, animated: Animated[]): THREE.Group {
       g = crate();
       break;
     case 'clothesline':
-      g = clothesline(p.len ?? 4);
+      g = clothesline(p.len ?? 4, interactive);
       break;
     case 'fishrack':
       g = fishRack();

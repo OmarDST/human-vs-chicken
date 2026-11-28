@@ -2,7 +2,8 @@ import { bounds } from './bounds';
 import { CONFIG } from './config';
 import { Cage, cageSlot, insideCage, makeCages, pushOutOfCage } from './cage';
 import { Chicken, createChicken, Rng, stepChicken } from './chicken';
-import { pickClear, resolveObstacles, terrainAt } from './map';
+import { pickClear, PROPS, resolveObstacles, SHAKE_SOLIDS, terrainAt } from './map';
+import { collideBodies, createBodies, makeBody, PropBody, stepBody } from './propbodies';
 import { createPlayer, handPositions, handsActive, Player, stepPlayer } from './player';
 import { jumpIsNewer, Phase, TeamId } from '../net/protocol';
 
@@ -14,6 +15,9 @@ export type GameEvent =
   | { type: 'drop'; player: number; chicken: number; reason: 'dive' | 'stolen' | 'disconnect'; x: number; z: number }
   | { type: 'steal'; thief: number; victim: number; x: number; z: number }
   | { type: 'score'; player: number; team: TeamId; chicken: number; x: number; z: number }
+  /** A player bumped scenery: `part` says what was hit; (nx, nz) points from the player into the prop. */
+  | { type: 'propHit'; prop: number; part: 'trunk' | 'pole' | 'line' | 'body'; x: number; z: number; nx: number; nz: number; strength: number; dive: boolean }
+  | { type: 'coconut'; prop: number; x: number; z: number }
   | { type: 'phase'; phase: Phase };
 
 export function makeRng(seed: number): Rng {
@@ -41,6 +45,11 @@ export class World {
   readonly players = new Map<number, Player>();
   chickens: Chicken[] = [];
   readonly cages: [Cage, Cage] = makeCages();
+  /** Knock-about scenery (jars, crates, firewood, fallen coconuts). */
+  bodies: PropBody[] = createBodies();
+  /** Coconuts still hanging in each palm, indexed like PROPS. */
+  nuts: number[] = PROPS.map((p) => (p.kind === 'palm' ? CONFIG.props.nutsPerPalm : 0));
+  private readonly hitCd = new Map<number, number>();
   private events: GameEvent[] = [];
   private nextPlayerId = 1;
   private readonly rng: Rng;
@@ -174,10 +183,12 @@ export class World {
       p.carrying = null;
       this.respawn(p);
     }
+    this.resetProps();
     this.setPhase('playing');
   }
 
   toLobby(): void {
+    this.resetProps();
     this.chickens = [];
     this.scores = [0, 0];
     this.timeLeft = CONFIG.round.seconds;
@@ -203,6 +214,13 @@ export class World {
     const e = this.events;
     this.events = [];
     return e;
+  }
+
+  /** Puts every prop back and re-hangs the coconuts. */
+  private resetProps(): void {
+    this.bodies = createBodies();
+    this.nuts = PROPS.map((p) => (p.kind === 'palm' ? CONFIG.props.nutsPerPalm : 0));
+    this.hitCd.clear();
   }
 
   private setPhase(phase: Phase): void {
@@ -253,6 +271,7 @@ export class World {
       } else if (ev === 'land') {
         this.events.push({ type: 'land', player: p.id, x: p.x, z: p.z });
       }
+      this.detectHits(p);
       bounds.clamp(p, pr);
       // Houses and props are solid: running slides along them, a dive that hits one stops dead.
       const hit = resolveObstacles(p, pr);
@@ -260,6 +279,7 @@ export class World {
       if (hit && p.state === 'dive') p.vx = p.vz = 0;
     }
     this.separatePlayers(active);
+    this.stepProps(dt, active);
     // Pushing players apart must not shove anyone into a wall.
     for (const p of active) {
       bounds.clamp(p, pr);
@@ -277,6 +297,124 @@ export class World {
       }
     } else if (this.phase === 'ended') {
       this.endedTime += dt;
+    }
+  }
+
+  // ---- interactive props ---------------------------------------------------
+
+  /** Running or diving into a palm, banana plant or washing line sets off a shake (and maybe a coconut). */
+  private detectHits(p: Player): void {
+    const cfg = CONFIG.props;
+    const speed = Math.hypot(p.vx, p.vz);
+    if (speed < cfg.hitSpeed) return;
+    const pr = CONFIG.player.radius;
+    const dive = p.state === 'dive';
+    for (const s of SHAKE_SOLIDS) {
+      const dx = s.x - p.x;
+      const dz = s.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > s.r + pr + 0.12 || (this.hitCd.get(s.prop) ?? 0) > 0) continue;
+      const prop = PROPS[s.prop];
+      this.hitCd.set(s.prop, cfg.hitCooldown);
+      const nx = d > 1e-5 ? dx / d : Math.sin(p.yaw);
+      const nz = d > 1e-5 ? dz / d : Math.cos(p.yaw);
+      const part = prop.kind === 'clothesline' ? 'pole' : 'trunk';
+      this.events.push({ type: 'propHit', prop: s.prop, part, x: s.x, z: s.z, nx, nz, strength: speed, dive });
+      if (prop.kind === 'palm') this.shakeCoconut(s.prop, nx, nz, dive);
+    }
+    // Brushing through the hanging washing between the poles.
+    for (const [i, prop] of PROPS.entries()) {
+      if (prop.kind !== 'clothesline' || (this.hitCd.get(i) ?? 0) > 0) continue;
+      const half = (prop.len ?? 4) / 2 - 0.2;
+      if (Math.abs(p.x - prop.x) > half || Math.abs(p.z - prop.z) > pr + 0.25) continue;
+      this.hitCd.set(i, cfg.hitCooldown);
+      const side = p.z >= prop.z ? -1 : 1;
+      this.events.push({ type: 'propHit', prop: i, part: 'line', x: p.x, z: prop.z, nx: 0, nz: side, strength: speed, dive });
+    }
+  }
+
+  /** A hit palm sometimes lets one of its coconuts go. */
+  private shakeCoconut(prop: number, nx: number, nz: number, dive: boolean): void {
+    const cfg = CONFIG.props;
+    if (this.nuts[prop] <= 0) return;
+    if (this.rng() >= (dive ? cfg.nutChanceDive : cfg.nutChance)) return;
+    this.nuts[prop]--;
+    const p = PROPS[prop];
+    const a = this.rng() * Math.PI * 2;
+    const b = makeBody('coconut', -1, p.x + Math.cos(a) * 0.35, p.z + Math.sin(a) * 0.35, 0.2, a, 3.3 * (p.scale ?? 1));
+    // Falls roughly away from where it was hit.
+    b.vx = nx * (0.6 + this.rng() * 1.2);
+    b.vz = nz * (0.6 + this.rng() * 1.2);
+    this.bodies.push(b);
+    let nutsOnGround = this.bodies.filter((o) => o.kind === 'coconut');
+    while (nutsOnGround.length > cfg.maxCoconuts) {
+      this.bodies.splice(this.bodies.indexOf(nutsOnGround[0]), 1);
+      nutsOnGround = nutsOnGround.slice(1);
+    }
+    this.events.push({ type: 'coconut', prop, x: b.x, z: b.z });
+  }
+
+  private stepProps(dt: number, active: Player[]): void {
+    for (const [k, t] of this.hitCd) {
+      if (t - dt <= 0) this.hitCd.delete(k);
+      else this.hitCd.set(k, t - dt);
+    }
+    const pr = CONFIG.player.radius;
+    for (const b of this.bodies) stepBody(b, dt, this.cages);
+    collideBodies(this.bodies);
+
+    for (const p of active) {
+      for (const b of this.bodies) {
+        if (b.y > 1.4) continue;
+        const dx = b.x - p.x;
+        const dz = b.z - p.z;
+        const d = Math.hypot(dx, dz);
+        const min = pr + b.r;
+        if (d >= min) continue;
+        const nx = d > 1e-5 ? dx / d : Math.sin(p.yaw);
+        const nz = d > 1e-5 ? dz / d : Math.cos(p.yaw);
+        // How fast the player is moving into it, relative to the prop.
+        const rel = p.vx * nx + p.vz * nz - (b.vx * nx + b.vz * nz);
+        const dive = p.state === 'dive';
+        b.x = p.x + nx * min;
+        b.z = p.z + nz * min;
+        if (rel > 0.2) {
+          const kick = rel * b.bounce * (dive ? 1.5 : 1.15);
+          const vn = b.vx * nx + b.vz * nz;
+          if (kick > vn) {
+            b.vx += nx * (kick - vn);
+            b.vz += nz * (kick - vn);
+          }
+          b.spin += (nx * p.vz - nz * p.vx) * 0.4;
+          if (b.kind !== 'coconut' && b.kind !== 'woodpile' && rel > 3 && b.y === 0) b.vy = Math.min(3, rel * 0.25);
+          if (rel > CONFIG.props.hitSpeed && b.cd <= 0) {
+            b.cd = 0.25;
+            this.events.push({ type: 'propHit', prop: b.prop, part: 'body', x: b.x, z: b.z, nx, nz, strength: rel, dive });
+          }
+        }
+        // Wedged against a wall: settle it, and if it still overlaps, the player gives way.
+        resolveObstacles(b, b.r);
+        bounds.clamp(b, b.r);
+        const d2 = Math.hypot(b.x - p.x, b.z - p.z);
+        if (d2 < min && d2 > 1e-5) {
+          p.x = b.x - ((b.x - p.x) / d2) * min;
+          p.z = b.z - ((b.z - p.z) / d2) * min;
+        }
+      }
+    }
+  }
+
+  private pushChickenOutOfBody(c: Chicken, b: PropBody, cr: number): void {
+    if (b.y > 1) return;
+    const dx = c.x - b.x;
+    const dz = c.z - b.z;
+    const d = Math.hypot(dx, dz);
+    const min = cr + b.r;
+    if (d >= min) return;
+    if (d < 1e-5) c.x = b.x + min;
+    else {
+      c.x = b.x + (dx / d) * min;
+      c.z = b.z + (dz / d) * min;
     }
   }
 
@@ -305,6 +443,8 @@ export class World {
     for (const c of this.chickens) {
       if (c.state === 'free') {
         stepChicken(c, dt, active, this.rng);
+        // Movable props first, so a chicken squeezed against a wall ends up outside the wall, not inside it.
+        for (const b of this.bodies) this.pushChickenOutOfBody(c, b, cr);
         resolveObstacles(c, cr);
         resolveObstacles(c, cr);
         for (const cage of this.cages) pushOutOfCage(cage, c, cr);

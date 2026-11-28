@@ -6,6 +6,7 @@ import type { GameEvent, World } from '../world';
 import { Characters } from './characters';
 import { DayNight } from './daynight';
 import { Effects } from './effects';
+import { Interactive } from './interactive';
 import { buildKampong, type Kampong } from './kampong';
 import { buildGround, buildScatter } from './terrain';
 import { Water } from './water';
@@ -41,6 +42,7 @@ export class Renderer {
   private readonly dayNight: DayNight;
   private readonly kampong: Kampong;
   private readonly effects: Effects;
+  private readonly interactive: Interactive;
   private readonly characters: Characters;
   private time = 0;
 
@@ -66,6 +68,7 @@ export class Renderer {
     this.kampong = buildKampong();
     this.scene.add(this.kampong.statics, this.kampong.dynamics, ...this.kampong.signs);
     this.effects = new Effects(this.scene);
+    this.interactive = new Interactive(this.scene, world);
     this.characters = new Characters(this.scene, world, this.effects);
 
     new ResizeObserver(() => this.resize()).observe(container);
@@ -156,6 +159,7 @@ export class Renderer {
 
   handleEvent(e: GameEvent): void {
     this.effects.handleEvent(e);
+    this.interactive.handleEvent(e);
   }
 
   /** alpha = fraction of the way from the previous to the current simulation tick. */
@@ -165,6 +169,7 @@ export class Renderer {
     this.dayNight.update(FORCED_TIME ?? (w.phase === 'lobby' ? 0 : 1 - w.timeLeft / CONFIG.round.seconds), dt);
     this.water.update(this.time);
     for (const a of this.kampong.animated) a.update(this.time);
+    this.interactive.update(alpha, dt, this.time);
     this.characters.update(alpha, dt, this.time);
     this.effects.update(dt);
     this.renderer.render(this.scene, this.camera);

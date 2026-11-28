@@ -32,6 +32,23 @@ export const CONFIG = {
     halfD: 2.1,
   },
 
+  /** Interactive scenery: trees and washing lines shake when hit, small things get knocked about. */
+  props: {
+    /** A player must be moving at least this fast (m/s) for a bump to count as a hit. */
+    hitSpeed: 2,
+    /** Seconds before the same prop can register another hit. */
+    hitCooldown: 0.35,
+    /** Coconuts hanging in each palm, and the most coconuts lying around at once. */
+    nutsPerPalm: 3,
+    maxCoconuts: 10,
+    /** Chance a running hit shakes a coconut loose (a dive always has the better odds). */
+    nutChance: 0.5,
+    nutChanceDive: 0.85,
+    /** Velocity decay per second by ground (rolling coconuts use about half). */
+    drag: { grass: 2.6, path: 2.2, mud: 6, water: 7, boardwalk: 2 },
+    gravity: 20,
+  },
+
   /**
    * How each ground type changes movement. `speed` scales run speed; `slide` scales the
    * belly-slide friction after a dive (below 1 is slippery, above 1 grips). Chickens use `speed` too.

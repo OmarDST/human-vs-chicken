@@ -80,12 +80,10 @@ const RAW_ZONES: Zone[] = [
   // Pond in the middle
   { type: 'water', shape: { k: 'circle', x: -1.0, z: 7.2, r: 2.7 } },
   { type: 'water', shape: { k: 'circle', x: 1.6, z: 8.2, r: 1.9 } },
-  // Mud wallows, well apart from each other
-  { type: 'mud', shape: { k: 'circle', x: -9.5, z: 9.0, r: 2.4 } },
+  // Just three mud wallows, far apart
+  { type: 'mud', shape: { k: 'circle', x: -15.0, z: 5.0, r: 2.3 } },
   { type: 'mud', shape: { k: 'circle', x: 8.0, z: -3.6, r: 2.3 } },
-  { type: 'mud', shape: { k: 'circle', x: -3.0, z: 13.0, r: 2.1 } },
-  { type: 'mud', shape: { k: 'circle', x: -15.5, z: 4.5, r: 2.2 } },
-  { type: 'mud', shape: { k: 'circle', x: 15.5, z: 0.8, r: 2.2 } },
+  { type: 'mud', shape: { k: 'circle', x: -2.0, z: 13.0, r: 2.1 } },
   // Dirt paths: neighbour to neighbour, up to the boardwalk, and to each coop
   {
     type: 'path',
@@ -118,12 +116,12 @@ const RAW_PROPS: Prop[] = [
   ...(
     [
       [4.6, -6.0], [16.3, -6.5], [-3.4, -1.6], [11.0, -5.6], [16.5, 5.0],
-      [-16.4, 13.0], [-11.4, 13.6], [0.2, 14.1], [-5.5, 6.4], [-16.4, 9.2], [4.8, 5.6],
+      [-16.4, 13.0], [-11.4, 13.6], [1.6, 14.1], [-5.5, 6.4], [-16.4, 9.2], [4.8, 5.6],
     ] as [number, number][]
   ).map(([x, z], i): Prop => ({ kind: 'palm', x, z, rot: i * 1.7, scale: 0.9 + (i % 4) * 0.12, solids: [[0, 0, 0.45]] })),
   // Banana plants
   ...(
-    [[-16.4, -2.6], [16.4, 7.7], [0.5, 12.0]] as [number, number][]
+    [[-16.4, -2.6], [16.4, 7.7], [1.0, 11.8]] as [number, number][]
   ).map(([x, z], i): Prop => ({ kind: 'banana', x, z, rot: i * 2.1, scale: 1 + (i % 3) * 0.1, solids: [[0, 0, 0.55]] })),
   // Tempayan jars
   { kind: 'jar', x: -11.4, z: -2.6, scale: 1, solids: [[0, 0, 0.42]] },
@@ -252,8 +250,23 @@ export function houseFootprint(h: House): RectObs {
   return { x: h.x, z: (zMin + zMax) / 2, hw: h.w / 2 + HOUSE_BACK, hd: (zMax - zMin) / 2 };
 }
 for (const h of HOUSES) OBSTACLE_RECTS.push(houseFootprint(h));
-for (const p of PROPS) {
-  for (const [dx, dz, r] of p.solids ?? []) OBSTACLE_CIRCLES.push({ x: p.x + dx, z: p.z + dz, r });
+/** Small things the players can knock about; they live in the simulation (PropBody), not in the static map. */
+export const MOVABLE_KINDS: ReadonlySet<PropKind> = new Set<PropKind>(['jar', 'crate', 'woodpile']);
+
+/** Solid circles that shake when a player runs into them (palms, bananas, washing-line poles). */
+export interface ShakeSolid {
+  prop: number;
+  x: number;
+  z: number;
+  r: number;
+}
+export const SHAKE_SOLIDS: ShakeSolid[] = [];
+for (const [i, p] of PROPS.entries()) {
+  if (MOVABLE_KINDS.has(p.kind)) continue;
+  for (const [dx, dz, r] of p.solids ?? []) {
+    OBSTACLE_CIRCLES.push({ x: p.x + dx, z: p.z + dz, r });
+    if (p.kind === 'palm' || p.kind === 'banana' || p.kind === 'clothesline') SHAKE_SOLIDS.push({ prop: i, x: p.x + dx, z: p.z + dz, r });
+  }
   if (p.rect) OBSTACLE_RECTS.push({ x: p.x, z: p.z, hw: p.rect[0], hd: p.rect[1] });
 }
 

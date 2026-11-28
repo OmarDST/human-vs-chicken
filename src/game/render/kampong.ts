@@ -8,6 +8,8 @@ import { makeLabel } from './labels';
 import { C, lampGlow, mat } from './materials';
 import { buildProp, type Animated } from './props';
 
+const INTERACTIVE = new Set(['palm', 'banana', 'clothesline', 'jar', 'crate', 'woodpile']);
+
 export interface Kampong {
   /** Merged static scenery (a handful of draw calls). */
   statics: THREE.Group;
@@ -195,6 +197,7 @@ export function buildKampong(): Kampong {
   }
 
   for (const p of PROPS) {
+    if (INTERACTIVE.has(p.kind)) continue; // built by render/interactive.ts
     const g = buildProp(p, animated);
     if (p.kind === 'flagpole' || p.kind === 'boat') dynamics.add(g);
     else staticRoot.add(g);

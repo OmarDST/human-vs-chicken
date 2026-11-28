@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config';
 import { insideCage, pushOutOfCage } from '../src/game/cage';
-import { blockedAt, BOARDWALK, HOUSES, houseFootprint, PROPS, resolveObstacles, terrainAt, type Terrain } from '../src/game/map';
+import { blockedAt, BOARDWALK, HOUSES, houseFootprint, PROPS, resolveObstacles, SHAKE_SOLIDS, terrainAt, type Terrain } from '../src/game/map';
 import { createPlayer, handPositions, stepPlayer } from '../src/game/player';
 import { World } from '../src/game/world';
 import { jumpIsNewer, parseClientMsg, parseRoute, buildJoinUrl } from '../src/net/protocol';
@@ -405,7 +405,7 @@ test('terrain lookup: priorities and zones', () => {
   assert.equal(terrainAt(0, BOARDWALK.z), 'boardwalk', 'boardwalk over the river');
   assert.equal(terrainAt(0, BOARDWALK.z, true), 'water', 'water under the boardwalk');
   assert.equal(terrainAt(-10, -12), 'water');
-  assert.equal(terrainAt(-9.5, 9), 'mud');
+  assert.equal(terrainAt(-15, 5), 'mud');
   assert.equal(terrainAt(-1, 7.2), 'water', 'village pond');
   assert.equal(terrainAt(0, 2.5), 'path');
   assert.equal(terrainAt(-17, -1), 'grass');
@@ -547,6 +547,65 @@ test('players and chickens never overlap solids; chickens avoid water and mud', 
   const fc = control.hazard / control.total;
   console.log(`      time in water/mud: ${(f * 100).toFixed(2)}% (avoiding) vs ${(fc * 100).toFixed(2)}% (no avoidance)`);
   assert.ok(f < fc * 0.6, 'chickens steer around hazards much more than the control');
+});
+
+console.log('interactive props');
+test('a player shoves a jar, which slides and stops', () => {
+  const { w, p } = setup(100);
+  const i = PROPS.findIndex((o) => o.kind === 'jar');
+  const jar = w.bodies.find((b) => b.prop === i)!;
+  p.x = jar.x - 2;
+  p.z = jar.z;
+  w.setInput(p.id, 1, 0, 0);
+  run(w, 1.2);
+  assert.ok(jar.x > jar.homeX + 1, `jar moved ${jar.x - jar.homeX}`);
+  assert.ok(Math.hypot(jar.x - p.x, jar.z - p.z) >= CONFIG.player.radius + jar.r - 0.02, 'player not inside the jar');
+  assert.ok(w.drainEvents().some((e) => e.type === 'propHit' && e.part === 'body'));
+  w.setInput(p.id, 0, 0, 0);
+  run(w, 6);
+  assert.ok(Math.hypot(jar.vx, jar.vz) < 0.01, 'jar came to rest');
+  assert.ok(!blockedAt(jar.x, jar.z, jar.r - 0.05), 'jar not stuck inside a solid');
+});
+test('running into a palm shakes it; hits eventually drop coconuts that fall and roll', () => {
+  const { w, p } = setup(100);
+  const s = SHAKE_SOLIDS.find((o) => PROPS[o.prop].kind === 'palm')!;
+  let hits = 0;
+  for (let k = 0; k < 14; k++) {
+    p.x = s.x;
+    p.z = s.z + 3;
+    p.state = 'idle';
+    w.setInput(p.id, 0, 1, 0);
+    run(w, 0.7);
+    hits += w.drainEvents().filter((e) => e.type === 'propHit' && e.part === 'trunk' && e.prop === s.prop).length;
+  }
+  assert.ok(hits >= 5, `palm hits ${hits}`);
+  const fallen = w.bodies.filter((b) => b.kind === 'coconut');
+  assert.ok(fallen.length >= 1, 'some coconuts fell');
+  assert.equal(fallen.length + w.nuts[s.prop], CONFIG.props.nutsPerPalm, 'coconuts are conserved');
+  run(w, 1.5);
+  assert.ok(fallen.every((b) => b.y === 0), 'coconuts land');
+  // Round reset re-hangs them and puts the movables home.
+  w.toLobby();
+  assert.equal(w.bodies.filter((b) => b.kind === 'coconut').length, 0);
+  assert.equal(w.nuts[s.prop], CONFIG.props.nutsPerPalm);
+});
+test('running through hanging washing swings the shirts', () => {
+  const { w, p } = setup(100);
+  const i = PROPS.findIndex((o) => o.kind === 'clothesline');
+  const line = PROPS[i];
+  p.x = line.x;
+  p.z = line.z + 2.5;
+  w.setInput(p.id, 0, 1, 0);
+  run(w, 1);
+  assert.ok(w.drainEvents().some((e) => e.type === 'propHit' && e.part === 'line' && e.prop === i));
+});
+test('chickens cannot stand inside a moved prop', () => {
+  const { w, c } = setup(100);
+  const jar = w.bodies.find((b) => b.kind === 'jar')!;
+  c.x = jar.x + 0.05;
+  c.z = jar.z;
+  w.step(DT);
+  assert.ok(Math.hypot(c.x - jar.x, c.z - jar.z) >= CONFIG.chicken.radius + jar.r - 0.02);
 });
 
 console.log(`\n${passed} tests passed`);
