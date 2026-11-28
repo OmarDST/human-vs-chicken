@@ -105,6 +105,8 @@ export class World {
       this.dropChicken(p, 'disconnect');
       p.input = { x: 0, y: 0 };
       p.jumpBuffer = 0;
+      p.jumpCd = 0;
+      p.jumpQueued = false;
       p.vx = p.vz = p.vy = 0;
       p.y = 0;
       p.state = 'idle';
@@ -125,7 +127,8 @@ export class World {
       p.jumpSeen = jumpCounter;
     } else if (jumpIsNewer(jumpCounter, p.jumpSeen)) {
       p.jumpSeen = jumpCounter;
-      p.jumpBuffer = CONFIG.player.jumpBuffer;
+      if (p.jumpCd <= 0) p.jumpBuffer = CONFIG.player.jumpBuffer;
+      else p.jumpQueued = true;
     }
   }
 
@@ -328,7 +331,14 @@ export class World {
     // Players with a body on the field. Chicken players in Human vs Chicken steer a chicken instead.
     const active: Player[] = [];
     for (const p of this.players.values()) {
-      if (this.isPawn(p)) p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+      if (this.isPawn(p)) {
+        p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+        p.jumpCd = Math.max(0, p.jumpCd - dt);
+        if (p.jumpQueued && p.jumpCd <= 0) {
+          p.jumpQueued = false;
+          p.jumpBuffer = Math.max(p.jumpBuffer, CONFIG.player.jumpBuffer);
+        }
+      }
       else if (p.connected) active.push(p);
     }
 
@@ -513,8 +523,9 @@ export class World {
       if (c.state === 'free') {
         const pilot = this.pilotOf(c);
         if (pilot) {
-          if (stepControlled(c, pilot.input, pilot.jumpBuffer > 0, dt)) {
+          if (stepControlled(c, pilot.input, pilot.jumpBuffer > 0, dt, pilot)) {
             pilot.jumpBuffer = 0;
+            pilot.jumpQueued = false;
             this.events.push({ type: 'flap', chicken: c.id, x: c.x, z: c.z });
           }
         } else {

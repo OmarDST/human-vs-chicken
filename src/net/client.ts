@@ -39,6 +39,9 @@ export class ControllerClient {
   private stickY = 0;
   private jumpCounter = 0;
   private seq = 0;
+  /** Last stick we put on the wire (so we only send real changes). */
+  private stickOut = { x: 0, y: 0 };
+  private stickSendAt = 0;
 
   constructor(
     private readonly room: string,
@@ -67,7 +70,8 @@ export class ControllerClient {
 
     peer.on('open', () => {
       if (gen !== this.generation) return;
-      const conn = peer.connect(this.room, { reliable: false, serialization: 'json' });
+      // Ordered delivery on LAN; dropped stick packets were read as “laggy” movement.
+      const conn = peer.connect(this.room, { reliable: true, serialization: 'json' });
       this.conn = conn;
       conn.on('open', () => {
         if (gen !== this.generation) return;
@@ -101,6 +105,23 @@ export class ControllerClient {
   setStick(x: number, y: number): void {
     this.stickX = x;
     this.stickY = y;
+    this.maybeSendStick();
+  }
+
+  /** Jump sends right away; the stick used to wait for the 30 Hz poll and felt sluggish. */
+  private maybeSendStick(): void {
+    if (!this.welcomed || !this.conn?.open) return;
+    const dx = this.stickX - this.stickOut.x;
+    const dy = this.stickY - this.stickOut.y;
+    const released = this.stickX === 0 && this.stickY === 0 && (this.stickOut.x !== 0 || this.stickOut.y !== 0);
+    if (!(released || Math.hypot(dx, dy) > 0.02)) return;
+    const now = performance.now();
+    const minGap = 1000 / CONFIG.inputHz;
+    if (!released && now - this.stickSendAt < minGap) return;
+    this.stickOut.x = this.stickX;
+    this.stickOut.y = this.stickY;
+    this.stickSendAt = now;
+    this.sendInput();
   }
 
   /** Register a jump press; sent immediately so the dive starts without waiting for the next tick. */
@@ -125,6 +146,7 @@ export class ControllerClient {
       case 'welcome':
         if (!this.welcomed) {
           this.welcomed = true;
+          this.stickOut.x = this.stickOut.y = 0;
           this.handlers.onState('connected');
           this.startLoops(gen);
         }

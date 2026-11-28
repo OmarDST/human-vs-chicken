@@ -106,9 +106,22 @@ test('a jump pressed just before recovery ends is buffered', () => {
   while (p.state !== 'recover') w.step(DT);
   run(w, CONFIG.player.recoverTime - 0.08);
   press(w, p.id, 2);
-  run(w, 0.2);
-  assert.ok(['dive', 'recover'].includes(p.state) && p.stateTime < 0.3);
-  assert.ok(p.x > 8, 'second dive moved further');
+  run(w, CONFIG.player.diveCooldown + 0.15);
+  assert.ok(['dive', 'recover'].includes(p.state) && p.stateTime < 0.35);
+  assert.ok(p.x > 7.5, 'second dive moved further');
+});
+test('holding JUMP cannot chain dives right after recovery', () => {
+  const { w, p } = setup(100);
+  press(w, p.id, 1);
+  while (p.state !== 'recover') w.step(DT);
+  run(w, CONFIG.player.recoverTime);
+  press(w, p.id, 2);
+  const x0 = p.x;
+  run(w, CONFIG.player.diveCooldown * 0.5);
+  assert.notEqual(p.state, 'dive', 'still on cooldown');
+  run(w, CONFIG.player.diveCooldown);
+  assert.equal(p.state, 'dive', 'dives once the gap has passed');
+  assert.ok(p.x > x0);
 });
 test('first packet after (re)join only syncs the jump counter', () => {
   const { w, p } = setup(100);
@@ -174,6 +187,7 @@ test('diving while carrying drops the chicken, which cannot be re-grabbed instan
   run(w, 0.3);
   assert.equal(p.carrying, c.id);
   while (!['idle', 'run'].includes(p.state)) w.step(DT);
+  run(w, CONFIG.player.diveCooldown);
   press(w, p.id, 2);
   w.step(DT);
   assert.equal(p.carrying, null);

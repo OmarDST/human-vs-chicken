@@ -194,7 +194,13 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
  * One tick of a chicken steered by a player: the stick runs it, and `dash` (a jump press) is a quick
  * flap-dash with a hop, on a cooldown. Returns true on the tick a dash starts.
  */
-export function stepControlled(c: Chicken, input: { x: number; y: number }, dash: boolean, dt: number): boolean {
+export function stepControlled(
+  c: Chicken,
+  input: { x: number; y: number },
+  dash: boolean,
+  dt: number,
+  pilot?: { jumpCd: number },
+): boolean {
   const cfg = CONFIG.chicken;
   const pw = CONFIG.pawn;
   c.immune = Math.max(0, c.immune - dt);
@@ -203,12 +209,13 @@ export function stepControlled(c: Chicken, input: { x: number; y: number }, dash
   const { dx, dz, strength } = stickToWorld(input);
 
   let started = false;
-  if (dash && grounded && c.hopCd <= 0) {
+  if (dash && grounded && c.hopCd <= 0 && (pilot === undefined || pilot.jumpCd <= 0)) {
     c.dashX = strength > 0 ? dx : Math.sin(c.yaw);
     c.dashZ = strength > 0 ? dz : Math.cos(c.yaw);
     c.dash = pw.dashTime;
     c.vy = pw.hopVelocity;
     c.hopCd = pw.cooldown;
+    if (pilot) pilot.jumpCd = pw.cooldown;
     started = true;
   }
 

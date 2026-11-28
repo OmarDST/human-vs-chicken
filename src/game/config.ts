@@ -1,9 +1,9 @@
 /** Every gameplay and networking tunable lives here. Units: metres, seconds. */
 export const CONFIG = {
-  /** Fixed simulation rate (host is authoritative). */
-  tickHz: 30,
-  /** Seconds the phone controller sends input; also the host-side idle timeout. */
-  inputHz: 30,
+  /** Fixed simulation rate (host is authoritative). Higher = smoother motion on screen. */
+  tickHz: 60,
+  /** Phone controller also polls input at this rate; stick moves can be sent sooner (see client.ts). */
+  inputHz: 60,
   disconnectTimeoutMs: 3000,
   maxPlayers: 8,
   nameMax: 12,
@@ -49,7 +49,7 @@ export const CONFIG = {
     dashTime: 0.32,
     hopVelocity: 5.2,
     /** Seconds before the next flap-dash. */
-    cooldown: 1.1,
+    cooldown: 1.5,
   },
 
   /** Interactive scenery: trees and washing lines shake when hit, small things get knocked about. */
@@ -107,6 +107,8 @@ export const CONFIG = {
     gravity: 20,
     /** Seconds of lying on the ground after a dive with no control. */
     recoverTime: 0.6,
+    /** Extra pause after recovery before another dive can start (stops held JUMP from chaining). */
+    diveCooldown: 0.38,
     /** Horizontal slide friction while recovering. */
     slideFriction: 30,
     /** Jump presses are remembered this long, so a press just before recovery ends still counts. */

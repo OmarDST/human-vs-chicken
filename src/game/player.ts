@@ -41,6 +41,10 @@ export interface Player {
   /** Last jump counter value seen from the phone, null until the first packet after joining. */
   jumpSeen: number | null;
   jumpBuffer: number;
+  /** Seconds until another dive / flap is allowed. */
+  jumpCd: number;
+  /** A jump press that arrived while `jumpCd` was still active. */
+  jumpQueued: boolean;
   /** Id of the carried chicken, if any. */
   carrying: number | null;
   /** Human vs Chicken: id of the chicken this player steers (null for humans, and for chickens with none left). */
@@ -77,6 +81,8 @@ export function createPlayer(init: {
     input: { x: 0, y: 0 },
     jumpSeen: null,
     jumpBuffer: 0,
+    jumpCd: 0,
+    jumpQueued: false,
     carrying: null,
     pawn: null,
   };
@@ -116,10 +122,15 @@ export function stepPlayer(p: Player, dt: number, terrain: Terrain = 'grass'): P
   const cfg = CONFIG.player;
   const ground = CONFIG.terrain[terrain];
   p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+  p.jumpCd = Math.max(0, p.jumpCd - dt);
   p.stateTime += dt;
   let event: PlayerEvent | null = null;
 
   if (p.state === 'idle' || p.state === 'run') {
+    if (p.jumpQueued && p.jumpCd <= 0) {
+      p.jumpQueued = false;
+      p.jumpBuffer = Math.max(p.jumpBuffer, cfg.jumpBuffer);
+    }
     const { dx, dz, strength } = stickToWorld(p.input);
     const speed = cfg.runSpeed * (p.carrying !== null ? cfg.carrySpeedMul : 1) * strength * ground.speed;
     approach2(p, dx * speed, dz * speed, cfg.accel * dt);
@@ -132,9 +143,10 @@ export function stepPlayer(p: Player, dt: number, terrain: Terrain = 'grass'): P
 
     if (p.jumpBuffer > 0 && terrain === 'water') {
       p.jumpBuffer = 0; // cannot dive while wading
-    } else if (p.jumpBuffer > 0) {
+    } else if (p.jumpBuffer > 0 && p.jumpCd <= 0) {
       // Dive forward along the facing direction: fast horizontally, a small hop upwards.
       p.jumpBuffer = 0;
+      p.jumpQueued = false;
       p.vx = Math.sin(p.yaw) * cfg.diveSpeed;
       p.vz = Math.cos(p.yaw) * cfg.diveSpeed;
       p.vy = cfg.diveUp;
@@ -150,6 +162,8 @@ export function stepPlayer(p: Player, dt: number, terrain: Terrain = 'grass'): P
       p.vy = 0;
       p.state = 'recover';
       p.stateTime = 0;
+      // Lock dives for the belly-slide and a short gap after, so holding JUMP does not chain.
+      p.jumpCd = Math.max(p.jumpCd, cfg.recoverTime + cfg.diveCooldown);
       event = 'land';
     }
   } else {
