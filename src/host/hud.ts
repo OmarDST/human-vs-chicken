@@ -78,19 +78,31 @@ export class Hud {
 
   update(): void {
     const w = this.world;
-    this.s0.textContent = `${CONFIG.colors.teamNames[0]}  ${w.scores[0]}`;
-    this.s1.textContent = `${w.scores[1]}  ${CONFIG.colors.teamNames[1]}`;
+    if (w.mode === 'hvc') {
+      this.s0.textContent = `Humans  ${w.scores[0]}`;
+      this.s1.textContent = `${w.chickensLeft()}  Chickens`;
+      this.left.textContent = `${w.scores[0]} / ${w.chickens.length} caged`;
+    } else {
+      this.s0.textContent = `${CONFIG.modes.hvh.teamNames[0]}  ${w.scores[0]}`;
+      this.s1.textContent = `${w.scores[1]}  ${CONFIG.modes.hvh.teamNames[1]}`;
+      this.left.textContent = `${w.chickensLeft()} chickens loose`;
+    }
     this.timer.textContent = fmt(w.timeLeft);
-    this.left.textContent = `${w.chickensLeft()} chickens loose`;
     this.timer.classList.toggle('urgent', w.phase === 'playing' && w.timeLeft <= 10);
 
     const ended = w.phase === 'ended';
     this.end.hidden = !ended;
     if (ended) {
       const win = w.winner();
-      this.endTitle.textContent = win === null ? 'Draw!' : `${CONFIG.colors.teamNames[win]} team wins!`;
+      if (w.mode === 'hvc') {
+        this.endTitle.textContent = win === 0 ? 'Humans win!' : 'Chickens win!';
+        this.endScore.textContent =
+          win === 0 ? 'Every chicken is in the coop' : `${w.chickensLeft()} of ${w.chickens.length} chickens got away`;
+      } else {
+        this.endTitle.textContent = win === null ? 'Draw!' : `${CONFIG.modes.hvh.teamNames[win]} team wins!`;
+        this.endScore.textContent = `${w.scores[0]} - ${w.scores[1]}`;
+      }
       this.endTitle.style.color = win === null ? '' : CONFIG.colors.team[win];
-      this.endScore.textContent = `${w.scores[0]} - ${w.scores[1]}`;
       this.again.disabled = w.endedTime < CONFIG.round.endedSeconds;
     }
   }
@@ -99,7 +111,15 @@ export class Hud {
     const name = (id: number) => this.world.players.get(id)?.name ?? 'Someone';
     switch (e.type) {
       case 'score':
-        this.toast(`${name(e.player)} caged a chicken for ${CONFIG.colors.teamNames[e.team]}!`, CONFIG.colors.team[e.team]);
+        if (this.world.mode === 'hvc') {
+          const who = e.victim === null ? 'a chicken' : name(e.victim);
+          this.toast(`${name(e.player)} caged ${who}!`, CONFIG.colors.team[e.team]);
+        } else {
+          this.toast(`${name(e.player)} caged a chicken for ${CONFIG.modes.hvh.teamNames[e.team]}!`, CONFIG.colors.team[e.team]);
+        }
+        break;
+      case 'swap':
+        this.toast(`${name(e.player)} is now a different chicken`, CONFIG.colors.team[1]);
         break;
       case 'steal':
         this.toast(`${name(e.thief)} knocked a chicken out of ${name(e.victim)}'s hands!`);

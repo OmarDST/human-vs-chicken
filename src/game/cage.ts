@@ -1,5 +1,6 @@
 import { CONFIG } from './config';
 import type { TeamId } from '../net/protocol';
+import { MODE } from './mode';
 
 /** Axis-aligned team cage on the arena floor. Doubles as the scoring zone. */
 export interface Cage {
@@ -8,6 +9,9 @@ export interface Cage {
   z: number;
   halfW: number;
   halfD: number;
+  /** Slot grid for caged chickens (default 4 x 4). */
+  cols?: number;
+  rows?: number;
 }
 
 export function makeCages(): [Cage, Cage] {
@@ -17,6 +21,24 @@ export function makeCages(): [Cage, Cage] {
     { team: 0, x: -(aw - halfW - edge), z: zMin + topInset + halfD, halfW, halfD },
     { team: 1, x: aw - halfW - edge, z: zMax - edge - halfD, halfW, halfD },
   ];
+}
+
+/** Human vs Chicken: the one coop in the middle (centred between the two sides, belongs to the humans). */
+export function makeCenterCage(): Cage {
+  return { team: 0, ...CONFIG.cage.center };
+}
+
+const CORNER = makeCages();
+const CENTER = makeCenterCage();
+
+/** The coops of the current game mode. */
+export function activeCages(): readonly Cage[] {
+  return MODE.current === 'hvc' ? [CENTER] : CORNER;
+}
+
+/** Every coop of every mode (for things that must stay clear in all of them, like grass scatter). */
+export function allCages(): readonly Cage[] {
+  return [...CORNER, CENTER];
 }
 
 export function insideCage(cage: Cage, x: number, z: number, margin = 0): boolean {
@@ -36,11 +58,10 @@ export function pushOutOfCage(cage: Cage, pos: { x: number; z: number }, radius:
   else pos.z = cage.z + (dz >= 0 ? hd : -hd);
 }
 
-const COLS = 4;
-const ROWS = 4;
-
 /** Tidy grid slot inside the cage for the n-th caged chicken. */
 export function cageSlot(cage: Cage, n: number): { x: number; z: number } {
+  const COLS = cage.cols ?? 4;
+  const ROWS = cage.rows ?? 4;
   const i = n % (COLS * ROWS);
   const col = i % COLS;
   const row = Math.floor(i / COLS);

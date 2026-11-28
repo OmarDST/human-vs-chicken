@@ -121,7 +121,7 @@ export class HostNet {
     for (const [id, conn] of this.playerConn) {
       const p = w.players.get(id);
       if (!p || !conn.open) continue;
-      const sig = `${p.team}|${p.carrying !== null}|${w.phase}|${w.scores[0]}|${w.scores[1]}`;
+      const sig = `${p.team}|${p.carrying !== null}|${w.phase}|${w.scores[0]}|${w.scores[1]}|${w.mode}|${p.pawn}`;
       if (periodic || this.lastSent.get(id) !== sig) {
         this.lastSent.set(id, sig);
         this.sendStatus(p, conn);
@@ -260,15 +260,21 @@ export class HostNet {
 
   private sendStatus(p: Player, conn: DataConnection): void {
     const w = this.world;
+    const pawn = w.pawnOf(p);
     this.send(conn, {
       t: 'status',
       team: p.team,
       color: p.color,
       carrying: p.carrying !== null,
+      mode: w.mode,
+      role: w.isChickenRole(p) ? 'chicken' : 'human',
+      held: pawn?.state === 'carried',
+      spectating: w.phase === 'playing' && w.isChickenRole(p) && pawn === null,
       score: [w.scores[0], w.scores[1]],
       phase: w.phase,
       timeLeft: Math.ceil(w.timeLeft),
       chickensLeft: w.chickensLeft(),
+      chickensTotal: w.chickens.length,
       state: p.state,
     });
   }

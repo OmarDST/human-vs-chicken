@@ -123,6 +123,14 @@ export class Effects {
         this.burst('spark', e.x, e.z, 10, 3, 4, 0.22, 0.8, 1.2);
         break;
       }
+      case 'swap':
+        this.burst('spark', e.x, e.z, 14, 3, 3.4, 0.2, 0.8, 0.8);
+        this.burst('feather', e.x, e.z, 6, 2, 3, 0.15, 1, 0.8);
+        break;
+      case 'flap':
+        this.burst('feather', e.x, e.z, 5, 2.2, 2.6, 0.14, 0.7, 0.3);
+        this.burst('dust', e.x, e.z, 5, 2, 0.8, 0.22, 0.45, groundY(e.x, e.z) + 0.1);
+        break;
       case 'propHit': {
         const gy = groundY(e.x, e.z) + 0.1;
         const n = Math.min(10, 3 + Math.round(e.strength));

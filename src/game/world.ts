@@ -1,20 +1,26 @@
 import { bounds } from './bounds';
 import { CONFIG } from './config';
-import { Cage, cageSlot, insideCage, makeCages, pushOutOfCage } from './cage';
-import { Chicken, createChicken, Rng, stepChicken } from './chicken';
-import { pickClear, PROPS, resolveObstacles, SHAKE_SOLIDS, terrainAt } from './map';
+import { Cage, activeCages, cageSlot, makeCages, insideCage, pushOutOfCage } from './cage';
+import { Chicken, createChicken, Rng, stepChicken, stepControlled } from './chicken';
+import { pickClear, PROPS, resolveObstacles, SHAKE_SOLIDS, setMapMode, terrainAt } from './map';
+import { CHICKEN_TEAM, HUMAN_TEAM } from './mode';
 import { collideBodies, createBodies, makeBody, PropBody, stepBody } from './propbodies';
 import { createPlayer, handPositions, handsActive, Player, stepPlayer } from './player';
-import { jumpIsNewer, Phase, TeamId } from '../net/protocol';
+import { GameMode, jumpIsNewer, Phase, TeamId } from '../net/protocol';
 
 /** Events carry the floor position (x, z) so the renderer can place particles. */
 export type GameEvent =
   | { type: 'dive'; player: number; x: number; z: number }
   | { type: 'land'; player: number; x: number; z: number }
-  | { type: 'catch'; player: number; chicken: number; x: number; z: number }
+  | { type: 'catch'; player: number; chicken: number; victim: number | null; x: number; z: number }
   | { type: 'drop'; player: number; chicken: number; reason: 'dive' | 'stolen' | 'disconnect'; x: number; z: number }
   | { type: 'steal'; thief: number; victim: number; x: number; z: number }
-  | { type: 'score'; player: number; team: TeamId; chicken: number; x: number; z: number }
+  /** `victim` is the player whose chicken it was (Human vs Chicken), else null. */
+  | { type: 'score'; player: number; team: TeamId; chicken: number; victim: number | null; x: number; z: number }
+  /** A chicken player took over a (new) chicken. */
+  | { type: 'swap'; player: number; chicken: number; x: number; z: number }
+  /** A player-steered chicken started a flap-dash. */
+  | { type: 'flap'; chicken: number; x: number; z: number }
   /** A player bumped scenery: `part` says what was hit; (nx, nz) points from the player into the prop. */
   | { type: 'propHit'; prop: number; part: 'trunk' | 'pole' | 'line' | 'body'; x: number; z: number; nx: number; nz: number; strength: number; dive: boolean }
   | { type: 'coconut'; prop: number; x: number; z: number }
@@ -37,6 +43,7 @@ export function makeRng(seed: number): Rng {
  */
 export class World {
   phase: Phase = 'lobby';
+  mode: GameMode = 'hvh';
   timeLeft: number = CONFIG.round.seconds;
   endedTime = 0;
   scores: [number, number] = [0, 0];
@@ -44,7 +51,11 @@ export class World {
 
   readonly players = new Map<number, Player>();
   chickens: Chicken[] = [];
-  readonly cages: [Cage, Cage] = makeCages();
+  /** The coops of the current mode: two corner coops, or the single middle one in Human vs Chicken. */
+  get cages(): readonly Cage[] {
+    return activeCages();
+  }
+
   /** Knock-about scenery (jars, crates, firewood, fallen coconuts). */
   bodies: PropBody[] = createBodies();
   /** Coconuts still hanging in each palm, indexed like PROPS. */
@@ -56,6 +67,7 @@ export class World {
 
   constructor(seed = Date.now()) {
     this.rng = makeRng(seed);
+    setMapMode('hvh');
   }
 
   // ---- players -----------------------------------------------------------
@@ -73,6 +85,7 @@ export class World {
     });
     this.respawn(p);
     this.players.set(id, p);
+    if (this.phase === 'playing' && this.isChickenRole(p)) this.assignPawn(p, true);
     return p;
   }
 
@@ -80,6 +93,7 @@ export class World {
     const p = this.players.get(id);
     if (!p) return;
     this.dropChicken(p, 'disconnect');
+    this.releasePawn(p);
     this.players.delete(id);
   }
 
@@ -98,6 +112,7 @@ export class World {
     } else {
       // The phone restarts its jump counter after reconnecting.
       p.jumpSeen = null;
+      if (this.phase === 'playing' && this.isChickenRole(p) && p.pawn === null) this.assignPawn(p, true);
     }
   }
 
@@ -124,6 +139,31 @@ export class World {
     return true;
   }
 
+  /** Switches game mode (lobby only): re-lays the map and puts everyone back at the start. */
+  setMode(mode: GameMode): boolean {
+    if (this.phase !== 'lobby' || mode === this.mode) return false;
+    this.mode = mode;
+    setMapMode(mode);
+    this.resetProps();
+    for (const p of this.players.values()) this.respawn(p);
+    return true;
+  }
+
+  /** Human vs Chicken: this player is on the chicken side. */
+  isChickenRole(p: Player): boolean {
+    return this.mode === 'hvc' && p.team === CHICKEN_TEAM;
+  }
+
+  /** Chicken players have no human body once a round is on: they steer a chicken instead. */
+  isPawn(p: Player): boolean {
+    return this.isChickenRole(p) && this.phase !== 'lobby';
+  }
+
+  /** The chicken a player steers, if any. */
+  pawnOf(p: Player): Chicken | null {
+    return p.pawn === null ? null : (this.chickens[p.pawn] ?? null);
+  }
+
   teamCounts(): [number, number] {
     const c: [number, number] = [0, 0];
     for (const p of this.players.values()) c[p.team]++;
@@ -143,7 +183,15 @@ export class World {
   }
 
   private respawn(p: Player): void {
-    const cage = this.cages[p.team];
+    if (this.mode === 'hvc') {
+      // Humans start on the left edge, the chickens' (lobby-only) bodies on the right.
+      const left = p.team === HUMAN_TEAM;
+      const spot =
+        pickClear(this.rng, { x0: left ? -15.6 : 12.2, x1: left ? -12.2 : 15.6, z0: -6.5, z1: 11 }, 0.8) ?? { x: left ? -14 : 14, z: 1 };
+      this.place(p, spot.x, spot.z, left ? Math.PI / 2 : -Math.PI / 2);
+      return;
+    }
+    const cage = makeCages()[p.team];
     // Spawn on the open ground just in front of the team's coop, towards the middle of the map.
     const side = p.team === 0 ? 1 : -1;
     const dz = p.team === 0 ? 1 : -1;
@@ -157,11 +205,15 @@ export class World {
         { x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: Math.min(za, zb), z1: Math.max(za, zb) },
         0.8,
       ) ?? { x: cage.x, z: za };
-    p.x = spot.x;
-    p.z = spot.z;
+    this.place(p, spot.x, spot.z, p.team === 0 ? Math.PI / 2 : -Math.PI / 2);
+  }
+
+  private place(p: Player, x: number, z: number, yaw: number): void {
+    p.x = x;
+    p.z = z;
     p.y = 0;
     p.vx = p.vz = p.vy = 0;
-    p.yaw = p.team === 0 ? Math.PI / 2 : -Math.PI / 2;
+    p.yaw = yaw;
     p.state = 'idle';
     p.stateTime = 0;
     p.jumpBuffer = 0;
@@ -181,8 +233,11 @@ export class World {
     this.spawnChickens();
     for (const p of this.players.values()) {
       p.carrying = null;
+      p.pawn = null;
       this.respawn(p);
     }
+    // Human vs Chicken: every chicken player starts as a random chicken.
+    for (const p of this.players.values()) if (this.isChickenRole(p)) this.assignPawn(p, false);
     this.resetProps();
     this.setPhase('playing');
   }
@@ -194,12 +249,15 @@ export class World {
     this.timeLeft = CONFIG.round.seconds;
     for (const p of this.players.values()) {
       p.carrying = null;
+      p.pawn = null;
       this.respawn(p);
     }
     this.setPhase('lobby');
   }
 
   winner(): TeamId | null {
+    // Human vs Chicken: all chickens caged is a human win, running out the clock is a chicken win.
+    if (this.mode === 'hvc') return this.chickensLeft() === 0 ? HUMAN_TEAM : CHICKEN_TEAM;
     if (this.scores[0] === this.scores[1]) return null;
     return this.scores[0] > this.scores[1] ? 0 : 1;
   }
@@ -232,11 +290,18 @@ export class World {
     this.chickens = [];
     // Dry open ground in the middle of the kampong, well away from the coops and the river.
     // Dry open ground between the two corner coops.
-    const box = { x0: -10.5, x1: 10.5, z0: CONFIG.arena.zMin + 1.8, z1: CONFIG.arena.zMax - 1.5 };
-    for (let i = 0; i < CONFIG.round.chickens; i++) {
-      const spot =
-        pickClear(this.rng, box, 0.9, this.chickens, CONFIG.chicken.radius * 3) ??
-        pickClear(this.rng, box, 0.6) ?? { x: 0, z: 1 };
+    const hvc = this.mode === 'hvc';
+    const half = hvc ? 13 : 10.5;
+    const box = { x0: -half, x1: half, z0: CONFIG.arena.zMin + 1.8, z1: CONFIG.arena.zMax - 1.5 };
+    const count = hvc ? CONFIG.round.chickensHvc : CONFIG.round.chickens;
+    for (let i = 0; i < count; i++) {
+      // Never inside a coop (the middle coop sits in the spawn box).
+      let spot: { x: number; z: number } | null = null;
+      for (let k = 0; k < 12 && !spot; k++) {
+        const s = pickClear(this.rng, box, 0.9, this.chickens, CONFIG.chicken.radius * 3);
+        if (s && !this.cages.some((c) => insideCage(c, s.x, s.z, 0.9))) spot = s;
+      }
+      spot ??= pickClear(this.rng, box, 0.6) ?? { x: -half, z: 1 };
       this.chickens.push(createChicken(i, spot.x, spot.z, this.rng));
     }
   }
@@ -260,8 +325,12 @@ export class World {
       c.pyaw = c.yaw;
     }
 
+    // Players with a body on the field. Chicken players in Human vs Chicken steer a chicken instead.
     const active: Player[] = [];
-    for (const p of this.players.values()) if (p.connected) active.push(p);
+    for (const p of this.players.values()) {
+      if (this.isPawn(p)) p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+      else if (p.connected) active.push(p);
+    }
 
     for (const p of active) {
       const ev = stepPlayer(p, dt, terrainAt(p.x, p.z));
@@ -442,7 +511,15 @@ export class World {
     const cr = CONFIG.chicken.radius;
     for (const c of this.chickens) {
       if (c.state === 'free') {
-        stepChicken(c, dt, active, this.rng);
+        const pilot = this.pilotOf(c);
+        if (pilot) {
+          if (stepControlled(c, pilot.input, pilot.jumpBuffer > 0, dt)) {
+            pilot.jumpBuffer = 0;
+            this.events.push({ type: 'flap', chicken: c.id, x: c.x, z: c.z });
+          }
+        } else {
+          stepChicken(c, dt, active, this.rng);
+        }
         // Movable props first, so a chicken squeezed against a wall ends up outside the wall, not inside it.
         for (const b of this.bodies) this.pushChickenOutOfBody(c, b, cr);
         resolveObstacles(c, cr);
@@ -458,6 +535,30 @@ export class World {
         }
       }
     }
+  }
+
+  /** The connected player steering this chicken right now (otherwise it runs on its own). */
+  private pilotOf(c: Chicken): Player | null {
+    if (c.controller === null) return null;
+    const p = this.players.get(c.controller);
+    return p && p.connected && this.isPawn(p) ? p : null;
+  }
+
+  /** Gives a chicken player a random free chicken that nobody else steers. */
+  private assignPawn(p: Player, announce: boolean): void {
+    this.releasePawn(p);
+    const free = this.chickens.filter((c) => c.state === 'free' && c.controller === null);
+    if (free.length === 0) return;
+    const c = free[Math.floor(this.rng() * free.length)];
+    c.controller = p.id;
+    p.pawn = c.id;
+    if (announce) this.events.push({ type: 'swap', player: p.id, chicken: c.id, x: c.x, z: c.z });
+  }
+
+  private releasePawn(p: Player): void {
+    const c = this.pawnOf(p);
+    if (c && c.controller === p.id) c.controller = null;
+    p.pawn = null;
   }
 
   private handleHands(active: Player[]): void {
@@ -488,11 +589,11 @@ export class World {
           best.carrier = p.id;
           best.vx = best.vz = best.vy = 0;
           p.carrying = best.id;
-          this.events.push({ type: 'catch', player: p.id, chicken: best.id, x: best.x, z: best.z });
+          this.events.push({ type: 'catch', player: p.id, chicken: best.id, victim: best.controller, x: best.x, z: best.z });
         }
       }
 
-      if (CONFIG.stealEnabled) {
+      if (CONFIG.stealEnabled && this.mode === 'hvh') {
         const stealDist = cfg.handRadius + CONFIG.stealBodyRadius;
         for (const v of active) {
           if (v.team === p.team || v.carrying === null) continue;
@@ -511,10 +612,11 @@ export class World {
   private handleDeposits(active: Player[]): void {
     for (const p of active) {
       if (p.carrying === null || (p.state !== 'idle' && p.state !== 'run')) continue;
-      const cage = this.cages[p.team];
+      const cage = this.mode === 'hvc' ? this.cages[0] : this.cages[p.team];
       if (!insideCage(cage, p.x, p.z)) continue;
       const c = this.chickens[p.carrying];
       const slot = cageSlot(cage, this.scores[p.team]);
+      const victim = c.controller;
       c.state = 'caged';
       c.carrier = null;
       c.cageTeam = p.team;
@@ -524,7 +626,16 @@ export class World {
       c.vx = c.vz = c.vy = 0;
       p.carrying = null;
       this.scores[p.team]++;
-      this.events.push({ type: 'score', player: p.id, team: p.team, chicken: c.id, x: cage.x, z: cage.z });
+      this.events.push({ type: 'score', player: p.id, team: p.team, chicken: c.id, victim, x: cage.x, z: cage.z });
+      // The chicken player whose chicken was caged takes over another one.
+      if (victim !== null) {
+        c.controller = null;
+        const vp = this.players.get(victim);
+        if (vp) {
+          vp.pawn = null;
+          if (vp.connected) this.assignPawn(vp, true);
+        }
+      }
     }
   }
 

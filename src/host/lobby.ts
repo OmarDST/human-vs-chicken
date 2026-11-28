@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import { CONFIG } from '../game/config';
 import type { World } from '../game/world';
 import type { HostNet } from '../net/host';
-import { buildJoinUrl, TeamId } from '../net/protocol';
+import { buildJoinUrl, GameMode, TeamId } from '../net/protocol';
 
 export interface LobbyHandlers {
   onStart: () => void;
@@ -32,6 +32,8 @@ export class Lobby {
   private readonly teams: [HTMLElement, HTMLElement];
   private readonly startBtn: HTMLButtonElement;
   private readonly kbBtn: HTMLButtonElement;
+  private readonly hint: HTMLElement;
+  private readonly modeBtns: HTMLButtonElement[];
 
   constructor(
     root: HTMLElement,
@@ -45,6 +47,10 @@ export class Lobby {
       <div class="panel">
         <h1>Human vs Chicken</h1>
         <p class="sub">Tangkap Ayam! Scan with your phone to join. Same Wi-Fi as this screen.</p>
+        <div class="modes">
+          <button class="mode-btn" data-mode="hvh">${CONFIG.modes.hvh.name}</button>
+          <button class="mode-btn" data-mode="hvc">${CONFIG.modes.hvc.name}</button>
+        </div>
         <div class="lobby-body">
           <div class="qr-col">
             <canvas class="qr" width="280" height="280"></canvas>
@@ -60,7 +66,7 @@ export class Lobby {
             <div class="team team1"></div>
           </div>
         </div>
-        <p class="hint">Tap a player to move them to the other team. Dive (jump) into chickens, carry them to your cage.</p>
+        <p class="hint"></p>
         <div class="actions">
           <button class="btn secondary kb">Join as test-player (WASD/arrows + Space)</button>
           <button class="btn start">Start game</button>
@@ -75,6 +81,14 @@ export class Lobby {
     this.teams = [this.el.querySelector('.team0')!, this.el.querySelector('.team1')!];
     this.startBtn = this.el.querySelector('.start')!;
     this.kbBtn = this.el.querySelector('.kb')!;
+    this.hint = this.el.querySelector('.hint')!;
+    this.modeBtns = [...this.el.querySelectorAll<HTMLButtonElement>('.mode-btn')];
+    for (const b of this.modeBtns) {
+      b.onclick = () => {
+        this.world.setMode(b.dataset.mode as GameMode);
+        this.refresh();
+      };
+    }
 
     this.urlText.onfocus = () => this.urlText.select();
     const copyBtn = this.el.querySelector<HTMLButtonElement>('.copy')!;
@@ -124,12 +138,19 @@ export class Lobby {
       s === 'ok' ? 'Ready: waiting for players' : s === 'connecting' ? 'Connecting to handshake server...' : 'Handshake server lost, retrying (joined players are unaffected)';
     this.signal.className = `signal ${s}`;
 
+    const mode = this.world.mode;
+    for (const b of this.modeBtns) b.classList.toggle('active', b.dataset.mode === mode);
+    this.hint.textContent =
+      mode === 'hvc'
+        ? 'Humans: dive into chickens and carry them to the coop in the middle. Chickens: run from the humans, JUMP to flap-dash. Get caged and you become another chicken. Tap a player to switch side.'
+        : 'Tap a player to move them to the other team. Dive (jump) into chickens, carry them to your cage.';
+
     for (const team of [0, 1] as TeamId[]) {
       const col = this.teams[team];
       col.style.setProperty('--team', CONFIG.colors.team[team]);
       col.replaceChildren();
       const h = document.createElement('h2');
-      h.textContent = `${CONFIG.colors.teamNames[team]} team`;
+      h.textContent = mode === 'hvc' ? CONFIG.modes.hvc.teamNames[team] : `${CONFIG.modes.hvh.teamNames[team]} team`;
       col.appendChild(h);
       for (const p of this.world.players.values()) {
         if (p.team !== team) continue;
@@ -146,7 +167,9 @@ export class Lobby {
       }
     }
 
-    this.startBtn.disabled = this.world.players.size === 0;
+    // Human vs Chicken needs at least one human to do the catching.
+    const humans = [...this.world.players.values()].filter((p) => p.team === 0).length;
+    this.startBtn.disabled = this.world.players.size === 0 || (mode === 'hvc' && humans === 0);
     this.kbBtn.hidden = this.handlers.hasKeyboardPlayer();
   }
 }

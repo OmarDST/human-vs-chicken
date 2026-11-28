@@ -1,5 +1,7 @@
 import { insideCage, makeCages } from './cage';
 import { CONFIG } from './config';
+import { MODE } from './mode';
+import type { GameMode } from '../net/protocol';
 
 /**
  * The kampong: layout as pure data. Both the simulation (terrain speeds, collisions, spawns)
@@ -33,6 +35,8 @@ export interface House {
   roof: 'zinc' | 'rust' | 'attap';
   wall: string;
   trim: string;
+  /** Only exists in this game mode (the corner neighbours vs the house beside the middle coop). */
+  only?: GameMode;
 }
 
 export type PropKind =
@@ -102,8 +106,10 @@ const RAW_HOUSES: House[] = [
   { kind: 'stilt', x: 4.3, z: STILT_Z, w: 5.2, d: 2.8, roof: 'attap', wall: '#b98558', trim: '#5a3a22' },
   { kind: 'stilt', x: 11.8, z: STILT_Z, w: 5.4, d: 2.8, roof: 'zinc', wall: '#9fc4b4', trim: '#4b3a2a' },
   // The two neighbours, one per corner: each house sits beside its team's coop
-  { kind: 'land', x: -8.0, z: -6.0, w: 4.8, d: 3.0, roof: 'rust', wall: '#e6d3a3', trim: '#7a4a28' },
-  { kind: 'land', x: 8.0, z: 11.1, w: 4.6, d: 3.0, roof: 'zinc', wall: '#f0e6cf', trim: '#5f3a20' },
+  { kind: 'land', x: -8.0, z: -6.0, w: 4.8, d: 3.0, roof: 'rust', wall: '#e6d3a3', trim: '#7a4a28', only: 'hvh' },
+  { kind: 'land', x: 8.0, z: 11.1, w: 4.6, d: 3.0, roof: 'zinc', wall: '#f0e6cf', trim: '#5f3a20', only: 'hvh' },
+  // Human vs Chicken: one house beside the single coop in the middle of the kampong
+  { kind: 'land', x: -3.1, z: 1.4, w: 5.0, d: 3.0, roof: 'attap', wall: '#ecdcb0', trim: '#6b4426', only: 'hvc' },
 ];
 
 /** Depth of the porch + steps in front of a house, plus the floor lip. */
@@ -115,8 +121,8 @@ const RAW_PROPS: Prop[] = [
   // Coconut palms, spread around the edges and corners
   ...(
     [
-      [4.6, -6.0], [16.3, -6.5], [-3.4, -1.6], [11.0, -5.6], [16.5, 5.0],
-      [-16.4, 13.0], [-11.4, 13.6], [1.6, 14.1], [-5.5, 6.4], [-16.4, 9.2], [4.8, 5.6],
+      [4.6, -6.0], [16.3, -6.5], [-3.6, -2.5], [11.0, -5.6], [16.5, 5.0],
+      [-16.4, 13.0], [-11.4, 13.6], [1.6, 14.1], [-5.5, 6.4], [-16.4, 9.2], [7.2, 6.4],
     ] as [number, number][]
   ).map(([x, z], i): Prop => ({ kind: 'palm', x, z, rot: i * 1.7, scale: 0.9 + (i % 4) * 0.12, solids: [[0, 0, 0.45]] })),
   // Banana plants
@@ -160,7 +166,7 @@ export const ZONES: Zone[] = [
 
 export const HOUSES: House[] = RAW_HOUSES;
 
-const CAGE_ZONES = makeCages();
+const CAGE_ZONES = makeCages(); // the corner coops; the middle coop's yard is laid out around the props instead
 const inCage = (x: number, z: number) => CAGE_ZONES.some((c) => insideCage(c, x, z, 1.3));
 
 export const PROPS: Prop[] = RAW_PROPS.filter((p) => !inCage(p.x, p.z)); // keep the coops clear
@@ -241,6 +247,11 @@ export interface RectObs {
 export const OBSTACLE_CIRCLES: CircleObs[] = [];
 export const OBSTACLE_RECTS: RectObs[] = [];
 
+/** Houses that exist in the given mode. */
+export function housesFor(mode: GameMode): House[] {
+  return HOUSES.filter((h) => !h.only || h.only === mode);
+}
+
 /** Solid footprint of a house: walls, floor lip, and the porch with its steps on the front side. */
 export function houseFootprint(h: House): RectObs {
   const front = h.d / 2 + HOUSE_FRONT;
@@ -249,7 +260,6 @@ export function houseFootprint(h: House): RectObs {
   const zMax = h.flip ? h.z + back : h.z + front;
   return { x: h.x, z: (zMin + zMax) / 2, hw: h.w / 2 + HOUSE_BACK, hd: (zMax - zMin) / 2 };
 }
-for (const h of HOUSES) OBSTACLE_RECTS.push(houseFootprint(h));
 /** Small things the players can knock about; they live in the simulation (PropBody), not in the static map. */
 export const MOVABLE_KINDS: ReadonlySet<PropKind> = new Set<PropKind>(['jar', 'crate', 'woodpile']);
 
@@ -269,6 +279,15 @@ for (const [i, p] of PROPS.entries()) {
   }
   if (p.rect) OBSTACLE_RECTS.push({ x: p.x, z: p.z, hw: p.rect[0], hd: p.rect[1] });
 }
+const PROP_RECTS = OBSTACLE_RECTS.length;
+
+/** Lays the map out for a game mode: swaps the houses that exist in it (and so what is solid). */
+export function setMapMode(mode: GameMode): void {
+  MODE.current = mode;
+  OBSTACLE_RECTS.length = PROP_RECTS;
+  for (const h of housesFor(mode)) OBSTACLE_RECTS.push(houseFootprint(h));
+}
+setMapMode('hvh');
 
 function circleHitsRect(x: number, z: number, r: number, o: RectObs): boolean {
   const cx = Math.max(o.x - o.hw, Math.min(o.x + o.hw, x));

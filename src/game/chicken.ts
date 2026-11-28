@@ -2,10 +2,9 @@ import { bounds } from './bounds';
 import { CONFIG } from './config';
 import type { TeamId } from '../net/protocol';
 import type { Player } from './player';
-import { insideCage, makeCages } from './cage';
+import { activeCages, insideCage } from './cage';
 import { blockedAt, terrainAt } from './map';
-
-const CAGES = makeCages();
+import { stickToWorld } from './player';
 
 export interface Chicken {
   id: number;
@@ -13,6 +12,8 @@ export interface Chicken {
   state: 'free' | 'carried' | 'caged';
   carrier: number | null;
   cageTeam: TeamId | null;
+  /** Human vs Chicken: the player steering this chicken (it wanders on its own when null). */
+  controller: number | null;
 
   /** x/z on the floor; y is the height of the chicken's feet. */
   x: number;
@@ -37,6 +38,11 @@ export interface Chicken {
   zigTimer: number;
   /** Index of the steering direction chosen last tick (for a little hysteresis). */
   steerIdx: number;
+  /** Player-steered flap-dash: seconds left, its direction, and the cooldown before the next one. */
+  dash: number;
+  dashX: number;
+  dashZ: number;
+  hopCd: number;
 }
 
 export type Rng = () => number;
@@ -47,6 +53,7 @@ export function createChicken(id: number, x: number, z: number, rng: Rng): Chick
     state: 'free',
     carrier: null,
     cageTeam: null,
+    controller: null,
     x,
     y: 0,
     z,
@@ -66,6 +73,10 @@ export function createChicken(id: number, x: number, z: number, rng: Rng): Chick
     zig: 0,
     zigTimer: 0,
     steerIdx: -1,
+    dash: 0,
+    dashX: 0,
+    dashZ: 0,
+    hopCd: 0,
   };
 }
 
@@ -179,6 +190,64 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
   if (Math.hypot(c.vx, c.vz) > 0.3) c.yaw = Math.atan2(c.vx, c.vz);
 }
 
+/**
+ * One tick of a chicken steered by a player: the stick runs it, and `dash` (a jump press) is a quick
+ * flap-dash with a hop, on a cooldown. Returns true on the tick a dash starts.
+ */
+export function stepControlled(c: Chicken, input: { x: number; y: number }, dash: boolean, dt: number): boolean {
+  const cfg = CONFIG.chicken;
+  const pw = CONFIG.pawn;
+  c.immune = Math.max(0, c.immune - dt);
+  c.hopCd = Math.max(0, c.hopCd - dt);
+  const grounded = c.y <= 0 && c.vy <= 0;
+  const { dx, dz, strength } = stickToWorld(input);
+
+  let started = false;
+  if (dash && grounded && c.hopCd <= 0) {
+    c.dashX = strength > 0 ? dx : Math.sin(c.yaw);
+    c.dashZ = strength > 0 ? dz : Math.cos(c.yaw);
+    c.dash = pw.dashTime;
+    c.vy = pw.hopVelocity;
+    c.hopCd = pw.cooldown;
+    started = true;
+  }
+
+  let tvx: number;
+  let tvz: number;
+  if (c.dash > 0) {
+    c.dash -= dt;
+    tvx = c.dashX * pw.dashSpeed;
+    tvz = c.dashZ * pw.dashSpeed;
+  } else {
+    const speed = pw.speed * strength * CONFIG.terrain[terrainAt(c.x, c.z)].speed;
+    tvx = dx * speed;
+    tvz = dz * speed;
+  }
+  const ddx = tvx - c.vx;
+  const ddz = tvz - c.vz;
+  const dd = Math.hypot(ddx, ddz);
+  const maxD = (c.dash > 0 ? pw.accel * 3 : pw.accel) * dt;
+  if (dd <= maxD) {
+    c.vx = tvx;
+    c.vz = tvz;
+  } else {
+    c.vx += (ddx / dd) * maxD;
+    c.vz += (ddz / dd) * maxD;
+  }
+
+  if (!grounded) c.vy -= cfg.gravity * dt;
+  c.y += c.vy * dt;
+  if (c.y <= 0) {
+    c.y = 0;
+    if (c.vy < 0) c.vy = 0;
+  }
+  c.x += c.vx * dt;
+  c.z += c.vz * dt;
+  bounds.clamp(c, cfg.radius);
+  if (Math.hypot(c.vx, c.vz) > 0.3) c.yaw = Math.atan2(c.vx, c.vz);
+  return started;
+}
+
 const CANDIDATES = 12;
 
 /** How bad it is for a chicken to stand at (x, z): wet, muddy, blocked, against a wall or in a coop. */
@@ -186,7 +255,7 @@ function hazard(x: number, z: number): number {
   let h = CONFIG.chickenTerrainPenalty[terrainAt(x, z)];
   if (blockedAt(x, z, CONFIG.chicken.radius + 0.25)) h += 2.2;
   if (bounds.nearEdge(x, z, 0.8)) h += 2;
-  for (const cage of CAGES) if (insideCage(cage, x, z, CONFIG.chicken.radius + 0.3)) h += 2;
+  for (const cage of activeCages()) if (insideCage(cage, x, z, CONFIG.chicken.radius + 0.3)) h += 2;
   return h;
 }
 

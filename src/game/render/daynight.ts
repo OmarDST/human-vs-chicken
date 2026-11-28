@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { makeCages } from '../cage';
+import { makeCages, makeCenterCage } from '../cage';
+import type { GameMode } from '../../net/protocol';
 import { PROPS } from '../map';
 import { lampGlow, windowGlass } from './materials';
 
@@ -50,6 +51,10 @@ export class DayNight {
   private readonly key = new THREE.DirectionalLight('#ffffff', 1);
   private readonly fill = new THREE.DirectionalLight('#bcd9ff', 0.5);
   private readonly lamps: THREE.PointLight[] = [];
+  /** Which mode each lamp belongs to (null = always on). */
+  private readonly lampMode: (GameMode | null)[] = [];
+  private mode: GameMode = 'hvh';
+  private lampLevel = 0;
   private readonly bg = new THREE.Color();
   private readonly fog: THREE.Fog;
   private shown = 0;
@@ -81,16 +86,30 @@ export class DayNight {
     scene.add(this.hemi, k, k.target, this.fill);
 
     // Warm point lights at every lamp post and in each coop.
-    const spots: [number, number, number][] = [];
-    for (const p of PROPS) if (p.kind === 'lamp') spots.push([p.x + 0.4, 2.2, p.z]);
-    for (const c of makeCages()) spots.push([c.x + (c.team === 0 ? 1 : -1) * c.halfW, 1.7, c.z]);
-    for (const [x, y, z] of spots) {
+    const spots: [number, number, number, GameMode | null][] = [];
+    for (const p of PROPS) if (p.kind === 'lamp') spots.push([p.x + 0.4, 2.2, p.z, null]);
+    for (const c of makeCages()) spots.push([c.x + (c.team === 0 ? 1 : -1) * c.halfW, 1.7, c.z, 'hvh']);
+    const mid = makeCenterCage();
+    spots.push([mid.x, 1.7, mid.z + mid.halfD, 'hvc']);
+    for (const [x, y, z, m] of spots) {
       const l = new THREE.PointLight('#ffb25a', 0, 11, 1.6);
       l.position.set(x, y, z);
       scene.add(l);
       this.lamps.push(l);
+      this.lampMode.push(m);
     }
     this.apply(0);
+  }
+
+  /** Coop lanterns only light up in the mode whose coops are showing. */
+  setMode(mode: GameMode): void {
+    this.mode = mode;
+    this.setLamps(this.lampLevel);
+  }
+
+  private setLamps(level: number): void {
+    this.lampLevel = level;
+    this.lamps.forEach((l, i) => (l.intensity = this.lampMode[i] === null || this.lampMode[i] === this.mode ? level : 0));
   }
 
   /** `target` is round progress 0..1; the visible time of day eases towards it. */
@@ -123,7 +142,7 @@ export class DayNight {
 
     // Lights come on through dusk.
     const on = smooth(0.4, 0.62, t);
-    for (const l of this.lamps) l.intensity = on * 14;
+    this.setLamps(on * 14);
     lampGlow.emissiveIntensity = 0.2 + on * 2.8;
     windowGlass.emissiveIntensity = on * 1.7;
   }

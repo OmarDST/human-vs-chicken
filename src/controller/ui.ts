@@ -92,6 +92,7 @@ function startPlaying(root: HTMLElement, room: string, name: string, useStun: bo
   let linkDetail = '';
   let prevCarrying = false;
   let prevScoreForTeam = 0;
+  let prevHeld = false;
 
   const renderLink = () => {
     const text =
@@ -124,21 +125,43 @@ function startPlaying(root: HTMLElement, room: string, name: string, useStun: bo
     team = msg.team;
     setTeamColor(msg.color, msg.team);
     const [s0, s1] = msg.score;
+    const hvc = msg.mode === 'hvc';
+    const names = CONFIG.modes[msg.mode].teamNames;
+    const chicken = hvc && msg.role === 'chicken';
     scorebar.innerHTML =
       msg.phase === 'lobby'
         ? ''
-        : `<span class="s0">${s0}</span><span class="timer">${formatTime(msg.timeLeft)}</span><span class="s1">${s1}</span>`;
+        : hvc
+          ? `<span class="s0">${s0} caged</span><span class="timer">${formatTime(msg.timeLeft)}</span><span class="s1">${msg.chickensLeft} left</span>`
+          : `<span class="s0">${s0}</span><span class="timer">${formatTime(msg.timeLeft)}</span><span class="s1">${s1}</span>`;
     lobbyCtl.hidden = msg.phase === 'playing';
-    switchBtn.textContent = `Team: ${CONFIG.colors.teamNames[msg.team]} (tap to switch)`;
+    switchBtn.textContent = `${hvc ? 'Side' : 'Team'}: ${names[msg.team]} (tap to switch)`;
+    jumpBtn.textContent = chicken ? 'FLAP' : 'JUMP';
 
     if (msg.phase === 'lobby') {
-      showBanner(banner, `You are on the ${CONFIG.colors.teamNames[msg.team]} team. Waiting for the host to start...`);
+      showBanner(
+        banner,
+        hvc
+          ? chicken
+            ? 'You are a chicken! Run from the humans, FLAP to dash. Waiting for the host to start...'
+            : 'You are a human! Catch the chickens. Waiting for the host to start...'
+          : `You are on the ${names[msg.team]} team. Waiting for the host to start...`,
+      );
     } else if (msg.phase === 'ended') {
-      const mine = msg.score[msg.team];
-      const theirs = msg.score[msg.team === 0 ? 1 : 0];
-      showBanner(banner, mine === theirs ? 'Draw!' : mine > theirs ? 'Your team wins!' : 'Your team lost');
+      if (hvc) {
+        const humansWon = msg.chickensLeft === 0;
+        showBanner(banner, humansWon === !chicken ? 'Your side wins!' : 'Your side lost');
+      } else {
+        const mine = msg.score[msg.team];
+        const theirs = msg.score[msg.team === 0 ? 1 : 0];
+        showBanner(banner, mine === theirs ? 'Draw!' : mine > theirs ? 'Your team wins!' : 'Your team lost');
+      }
+    } else if (chicken && msg.spectating) {
+      showBanner(banner, 'No free chickens left. Watch the screen!');
+    } else if (chicken && msg.held) {
+      showBanner(banner, 'Caught! You are being carried to the coop...');
     } else if (msg.carrying) {
-      showBanner(banner, 'Got one! Run to your cage!');
+      showBanner(banner, hvc ? 'Got one! Run to the coop!' : 'Got one! Run to your cage!');
     } else {
       showBanner(banner, null);
     }
@@ -147,6 +170,9 @@ function startPlaying(root: HTMLElement, room: string, name: string, useStun: bo
     const myScore = msg.score[msg.team];
     if (msg.carrying && !prevCarrying) vibrate([30, 40, 30]);
     else if (!msg.carrying && prevCarrying) vibrate(myScore > prevScoreForTeam ? 250 : [60, 40, 60]);
+    if (chicken && msg.held && !prevHeld) vibrate([80, 40, 80]);
+    else if (chicken && !msg.held && prevHeld) vibrate(250);
+    prevHeld = msg.held;
     prevCarrying = msg.carrying;
     prevScoreForTeam = myScore;
   };

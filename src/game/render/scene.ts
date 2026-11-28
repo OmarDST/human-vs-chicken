@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { bounds } from '../bounds';
 import { CONFIG } from '../config';
 import type { GameEvent, World } from '../world';
+import type { GameMode } from '../../net/protocol';
 import { Characters } from './characters';
 import { DayNight } from './daynight';
 import { Effects } from './effects';
@@ -43,6 +44,7 @@ export class Renderer {
   private readonly kampong: Kampong;
   private readonly effects: Effects;
   private readonly interactive: Interactive;
+  private shownMode: GameMode | null = null;
   private readonly characters: Characters;
   private time = 0;
 
@@ -66,7 +68,7 @@ export class Renderer {
 
     this.scene.add(buildGround(), buildScatter(), this.water.group);
     this.kampong = buildKampong();
-    this.scene.add(this.kampong.statics, this.kampong.dynamics, ...this.kampong.signs);
+    this.scene.add(this.kampong.statics, this.kampong.dynamics, this.kampong.modes.hvh, this.kampong.modes.hvc, ...this.kampong.signs.hvh, ...this.kampong.signs.hvc);
     this.effects = new Effects(this.scene);
     this.interactive = new Interactive(this.scene, world);
     this.characters = new Characters(this.scene, world, this.effects);
@@ -162,10 +164,22 @@ export class Renderer {
     this.interactive.handleEvent(e);
   }
 
+  /** Shows the scenery of the current game mode (corner houses and coops, or the middle ones). */
+  private applyMode(mode: GameMode): void {
+    if (mode === this.shownMode) return;
+    this.shownMode = mode;
+    for (const m of ['hvh', 'hvc'] as const) {
+      this.kampong.modes[m].visible = m === mode;
+      for (const s of this.kampong.signs[m]) s.visible = m === mode;
+    }
+    this.dayNight.setMode(mode);
+  }
+
   /** alpha = fraction of the way from the previous to the current simulation tick. */
   render(alpha: number, dt: number): void {
     this.time += dt;
     const w = this.world;
+    this.applyMode(w.mode);
     this.dayNight.update(FORCED_TIME ?? (w.phase === 'lobby' ? 0 : 1 - w.timeLeft / CONFIG.round.seconds), dt);
     this.water.update(this.time);
     for (const a of this.kampong.animated) a.update(this.time);

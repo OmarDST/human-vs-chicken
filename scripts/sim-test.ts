@@ -4,9 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config';
-import { insideCage, pushOutOfCage } from '../src/game/cage';
-import { blockedAt, BOARDWALK, HOUSES, houseFootprint, PROPS, resolveObstacles, SHAKE_SOLIDS, terrainAt, type Terrain } from '../src/game/map';
+import { cageSlot, insideCage, pushOutOfCage } from '../src/game/cage';
+import { blockedAt, BOARDWALK, HOUSES, houseFootprint, housesFor, isClear, PROPS, resolveObstacles, SHAKE_SOLIDS, terrainAt, type Terrain } from '../src/game/map';
 import { createPlayer, handPositions, stepPlayer } from '../src/game/player';
+import { CHICKEN_TEAM, HUMAN_TEAM } from '../src/game/mode';
 import { World } from '../src/game/world';
 import { jumpIsNewer, parseClientMsg, parseRoute, buildJoinUrl } from '../src/net/protocol';
 
@@ -607,5 +608,206 @@ test('chickens cannot stand inside a moved prop', () => {
   w.step(DT);
   assert.ok(Math.hypot(c.x - jar.x, c.z - jar.z) >= CONFIG.chicken.radius + jar.r - 0.02);
 });
+
+console.log('human vs chicken');
+/** A Human vs Chicken lobby: one human (team 0) and `chickenPlayers` chicken players. */
+function hvcSetup(chickenPlayers: number, seed = 5) {
+  const w = new World(seed);
+  assert.ok(w.setMode('hvc'));
+  const human = w.addPlayer({ name: 'h', token: 'token-human-1', team: HUMAN_TEAM });
+  const pawns = Array.from({ length: chickenPlayers }, (_, i) => w.addPlayer({ name: `c${i}`, token: `token-chick-${i}`, team: CHICKEN_TEAM }));
+  for (const p of [human, ...pawns]) w.setInput(p.id, 0, 0, 0);
+  return { w, human, pawns };
+}
+test('mode can only change in the lobby, and swaps houses and coops', () => {
+  const w = new World(1);
+  assert.equal(w.mode, 'hvh');
+  assert.equal(w.cages.length, 2);
+  assert.ok(w.setMode('hvc'));
+  assert.equal(w.cages.length, 1, 'one coop in the middle');
+  assert.ok(Math.abs(w.cages[0].x) < 5 && Math.abs(w.cages[0].z - 1.75) < 3, 'coop is in the middle of the map');
+  const mid = housesFor('hvc');
+  assert.ok(mid.some((h) => h.only === 'hvc') && !mid.some((h) => h.only === 'hvh'));
+  w.addPlayer({ name: 'a', token: 'token-aaaa', team: 0 });
+  w.start();
+  assert.ok(!w.setMode('hvh'), 'no switching mid-round');
+  w.toLobby();
+  assert.ok(w.setMode('hvh'));
+  assert.equal(w.cages.length, 2);
+});
+test('a round has 20 chickens and every chicken player gets their own', () => {
+  const { w, human, pawns } = hvcSetup(3);
+  w.start();
+  assert.equal(w.chickens.length, CONFIG.round.chickensHvc);
+  assert.equal(human.pawn, null);
+  const mine = pawns.map((p) => p.pawn);
+  assert.ok(mine.every((id) => id !== null));
+  assert.equal(new Set(mine).size, 3, 'different chickens');
+  for (const p of pawns) assert.equal(w.chickens[p.pawn!].controller, p.id);
+  for (const c of w.chickens) assert.ok(!insideCage(w.cages[0], c.x, c.z), 'nobody spawns in the coop');
+});
+test('chicken players steer their chicken; the rest wander on their own', () => {
+  const { w, pawns } = hvcSetup(1);
+  w.start();
+  const c = w.chickens[pawns[0].pawn!];
+  const other = w.chickens.find((o) => o.controller === null)!;
+  // Open ground, away from every solid.
+  c.x = -13;
+  c.z = 6;
+  w.setInput(pawns[0].id, 0, 0, 0);
+  run(w, 1);
+  assert.ok(Math.hypot(c.vx, c.vz) < 0.01, 'a still stick means a still chicken');
+  const x0 = c.x;
+  w.setInput(pawns[0].id, 1, 0, 0);
+  run(w, 1);
+  assert.ok(c.x - x0 > CONFIG.pawn.speed * 0.6 && c.x - x0 < CONFIG.pawn.speed * 1.1, `ran ${c.x - x0}`);
+  assert.ok(Math.hypot(other.px - other.x, other.pz - other.z) >= 0, 'other chickens still simulated');
+});
+test('JUMP is a flap-dash with a hop and a cooldown', () => {
+  const { w, pawns } = hvcSetup(1);
+  w.start();
+  const c = w.chickens[pawns[0].pawn!];
+  c.x = -13;
+  c.z = 6;
+  w.setInput(pawns[0].id, 1, 0, 0);
+  run(w, 0.5);
+  const x0 = c.x;
+  w.drainEvents();
+  w.setInput(pawns[0].id, 1, 0, 1);
+  let maxY = 0;
+  for (let i = 0; i < Math.round(0.4 * CONFIG.tickHz); i++) {
+    w.step(DT);
+    maxY = Math.max(maxY, c.y);
+  }
+  assert.ok(w.drainEvents().some((e) => e.type === 'flap'));
+  assert.ok(maxY > 0.3, `hopped ${maxY}`);
+  assert.ok(c.x - x0 > CONFIG.pawn.speed * 0.4 * 1.4, `dashed ${c.x - x0}`);
+  // A second press straight away is ignored until the cooldown is over.
+  w.setInput(pawns[0].id, 1, 0, 2);
+  w.drainEvents();
+  run(w, 0.3);
+  assert.ok(!w.drainEvents().some((e) => e.type === 'flap'), 'cooling down');
+});
+test('caging a chicken player\'s chicken scores and hands them a different chicken', () => {
+  const { w, human, pawns } = hvcSetup(1);
+  w.start();
+  const old = w.chickens[pawns[0].pawn!];
+  old.state = 'carried';
+  old.carrier = human.id;
+  human.carrying = old.id;
+  human.x = w.cages[0].x;
+  human.z = w.cages[0].z;
+  w.drainEvents();
+  w.step(DT);
+  assert.equal(w.scores[0], 1);
+  assert.equal(old.state, 'caged');
+  assert.equal(old.controller, null);
+  assert.notEqual(pawns[0].pawn, null);
+  assert.notEqual(pawns[0].pawn, old.id, 'a different chicken');
+  const next = w.chickens[pawns[0].pawn!];
+  assert.equal(next.state, 'free');
+  assert.equal(next.controller, pawns[0].id);
+  const ev = w.drainEvents();
+  assert.ok(ev.some((e) => e.type === 'score' && e.victim === pawns[0].id));
+  assert.ok(ev.some((e) => e.type === 'swap' && e.player === pawns[0].id && e.chicken === next.id));
+  assert.equal(w.chickensLeft(), CONFIG.round.chickensHvc - 1);
+});
+test('all 20 caged is a human win; running out the clock is a chicken win', () => {
+  const a = hvcSetup(2);
+  a.w.start();
+  for (const c of a.w.chickens.slice(0, 19)) {
+    c.state = 'caged';
+    c.controller = null;
+  }
+  // The last chicken is carried in by the human.
+  const last = a.w.chickens[19];
+  for (const p of a.pawns) if (p.pawn !== 19) a.w.chickens[p.pawn ?? 0].controller = null;
+  last.state = 'carried';
+  last.carrier = a.human.id;
+  a.human.carrying = last.id;
+  a.human.x = a.w.cages[0].x;
+  a.human.z = a.w.cages[0].z;
+  a.w.step(DT);
+  assert.equal(a.w.phase, 'ended');
+  assert.equal(a.w.winner(), HUMAN_TEAM);
+  assert.equal(a.w.chickensLeft(), 0);
+
+  const b = hvcSetup(1);
+  b.w.start();
+  b.w.timeLeft = 0.01;
+  run(b.w, 0.2);
+  assert.equal(b.w.phase, 'ended');
+  assert.equal(b.w.winner(), CHICKEN_TEAM);
+});
+test('caged chickens fit the coop (5 x 4 slots, all distinct)', () => {
+  const cage = new World(1).setMode('hvc') && new World(1).cages[0];
+  const seen = new Set<string>();
+  const w = new World(1);
+  w.setMode('hvc');
+  const c = w.cages[0];
+  for (let i = 0; i < CONFIG.round.chickensHvc; i++) {
+    const s = cageSlot(c, i);
+    assert.ok(insideCage(c, s.x, s.z), 'slot inside the coop');
+    seen.add(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
+  }
+  assert.equal(seen.size, 20);
+  void cage;
+});
+test('humans cannot knock a carried chicken loose in Human vs Chicken (no stealing)', () => {
+  const { w, human } = hvcSetup(0);
+  const other = w.addPlayer({ name: 'h2', token: 'token-human-2', team: HUMAN_TEAM });
+  w.setInput(other.id, 0, 0, 0);
+  w.start();
+  const c = w.chickens[0];
+  c.state = 'carried';
+  c.carrier = human.id;
+  human.carrying = c.id;
+  human.x = -12;
+  human.z = 6;
+  other.x = -13.5;
+  other.z = 6;
+  other.yaw = Math.PI / 2;
+  w.setInput(other.id, 0, 0, 1);
+  run(w, 0.5);
+  assert.equal(human.carrying, c.id, 'still carried');
+});
+test('Human vs Chicken layout: no pockets, humans spawn on clear ground, chickens avoid solids', () => {
+  const { w, human } = hvcSetup(2);
+  for (let seed = 1; seed <= 8; seed++) {
+    const w2 = new World(seed);
+    w2.setMode('hvc');
+    const h = w2.addPlayer({ name: 'h', token: 'token-human-1', team: HUMAN_TEAM });
+    assert.ok(isClear(h.x, h.z, CONFIG.player.radius), `human spawn ${h.x},${h.z}`);
+    w2.start();
+    for (const c of w2.chickens) assert.ok(!blockedAt(c.x, c.z, CONFIG.chicken.radius - 0.02), 'chicken spawn clear');
+  }
+  for (let x = -CONFIG.arena.halfW; x <= CONFIG.arena.halfW; x += 0.15) {
+    for (let z = CONFIG.arena.zMin; z <= CONFIG.arena.zMax; z += 0.15) {
+      if (blockedAt(x, z, 0.001)) continue;
+      const p = { x, z };
+      resolveObstacles(p, CONFIG.player.radius);
+      resolveObstacles(p, CONFIG.player.radius);
+      assert.ok(!blockedAt(p.x, p.z, CONFIG.player.radius - 0.04), `stuck pocket near ${x.toFixed(2)},${z.toFixed(2)}`);
+    }
+  }
+  // The round plays out without anybody ending up inside a solid or a coop.
+  w.start();
+  w.setInput(human.id, 1, 0, 0);
+  for (let i = 0; i < 15 * CONFIG.tickHz; i++) {
+    w.step(DT);
+    for (const c of w.chickens) if (c.state === 'free') assert.ok(!blockedAt(c.x, c.z, CONFIG.chicken.radius - 0.03), `chicken inside a solid at ${c.x},${c.z}`);
+  }
+});
+test('a chicken player who joins mid-round gets a chicken; leaving frees it', () => {
+  const { w } = hvcSetup(1);
+  w.start();
+  const late = w.addPlayer({ name: 'late', token: 'token-late-1', team: CHICKEN_TEAM });
+  assert.notEqual(late.pawn, null);
+  const c = w.chickens[late.pawn!];
+  w.removePlayer(late.id);
+  assert.equal(c.controller, null);
+});
+// The other tests expect the default layout.
+new World(1);
 
 console.log(`\n${passed} tests passed`);

@@ -216,6 +216,27 @@ body {
 .signal.lost {
   color: #ffd27a;
 }
+.modes {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  margin: 0 0 1rem;
+}
+.mode-btn {
+  font: inherit;
+  font-weight: 700;
+  padding: 0.5em 1.1em;
+  color: #fff6e3;
+  background: rgba(255, 240, 210, 0.12);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mode-btn.active {
+  color: #3a2a00;
+  background: #ffcc33;
+  border-color: #fff1b0;
+}
 .teams {
   display: flex;
   gap: 1rem;

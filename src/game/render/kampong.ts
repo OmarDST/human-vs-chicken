@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { makeCages, type Cage } from '../cage';
+import { makeCages, makeCenterCage } from '../cage';
 import { BOARDWALK, HOUSES, PROPS, type House } from '../map';
+import type { GameMode } from '../../net/protocol';
 import { bake, between, box, cone, cyl, hash, ico, put, span } from './geo';
 import { buildHouse } from './houses';
 import { makeLabel } from './labels';
@@ -16,8 +17,23 @@ export interface Kampong {
   /** Meshes that move (flag, boat), updated through `animated`. */
   dynamics: THREE.Group;
   animated: Animated[];
-  /** Coop name signs (sprites keep their own materials). */
-  signs: THREE.Sprite[];
+  /** Scenery that only exists in one game mode (corner houses + coops, or the middle house + coop). */
+  modes: Record<GameMode, THREE.Group>;
+  /** Coop name signs per mode (sprites keep their own materials). */
+  signs: Record<GameMode, THREE.Sprite[]>;
+}
+
+/** A bamboo pen: `hw` runs along the pen's open axis (local x), `hd` across it; `rot` turns it in the world. */
+interface CoopSpec {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  rot: number;
+  inward: 1 | -1;
+  color: string;
+  name: string;
+  seed: number;
 }
 
 const { halfW: HW } = CONFIG.arena;
@@ -52,17 +68,17 @@ function boardwalk(root: THREE.Group): void {
 }
 
 /** Bamboo pen for a team: open towards the field, banners on the posts, sign on the back. */
-function coop(root: THREE.Group, cage: Cage, signs: THREE.Sprite[]): void {
-  const teamColor = CONFIG.colors.team[cage.team];
+function coop(root: THREE.Group, spec: CoopSpec, signs: THREE.Sprite[]): void {
+  const teamColor = spec.color;
   const team = mat(teamColor, 0.6);
   const bamboo = mat(C.bamboo, 0.8);
   const bambooDark = mat(C.bambooDark, 0.85);
   const rope = mat(C.rope, 1);
   const g = new THREE.Group();
-  g.position.set(cage.x, 0, cage.z);
+  g.position.set(spec.x, 0, spec.z);
+  g.rotation.y = spec.rot;
   root.add(g);
-  const { halfW: hw, halfD: hd } = cage;
-  const inward = cage.team === 0 ? 1 : -1;
+  const { hw, hd, inward } = spec;
   const outer = -inward * hw;
   const inner = inward * hw;
 
@@ -73,7 +89,7 @@ function coop(root: THREE.Group, cage: Cage, signs: THREE.Sprite[]): void {
     put(g, box(0.14, 0.07, hd * 2), team, s * (hw - 0.07), 0.035, 0).castShadow = false;
   }
   for (let i = 0; i < 22; i++) {
-    put(g, box(0.5, 0.02, 0.06), mat('#f0dc8a', 1), (hash(cage.team * 40 + i) - 0.5) * (hw * 1.6), 0.07, (hash(cage.team * 40 + i + 9) - 0.5) * (hd * 1.6), 0, hash(i) * 3, 0).castShadow = false;
+    put(g, box(0.5, 0.02, 0.06), mat('#f0dc8a', 1), (hash(spec.seed * 40 + i) - 0.5) * (hw * 1.6), 0.07, (hash(spec.seed * 40 + i + 9) - 0.5) * (hd * 1.6), 0, hash(i) * 3, 0).castShadow = false;
   }
 
   // Fence: posts, rails and sparse slats along the two long sides and the outer end.
@@ -121,9 +137,10 @@ function coop(root: THREE.Group, cage: Cage, signs: THREE.Sprite[]): void {
   for (const s of [-1, 1]) put(g, cyl(0.08, 0.1, 2.5, 6), mat(C.woodDark, 0.9), bx, 1.25, s * bh);
   put(g, box(0.12, 0.8, bh * 2 + 0.4), mat('#5a3a22', 0.85), bx, 2.55, 0);
   put(g, box(0.14, 0.62, bh * 2 + 0.2), team, bx + inward * 0.02, 2.55, 0);
-  const sign = makeLabel(CONFIG.colors.teamNames[cage.team], teamColor, 3.2, 0.8);
+  const sign = makeLabel(spec.name, teamColor, 3.2, 0.8);
   // Floats over the pen's centre so it never sits on the screen edge.
-  sign.position.set(cage.x + bx + inward * 1.2, 3.1, cage.z);
+  const lx = bx + inward * 1.2;
+  sign.position.set(spec.x + lx * Math.cos(spec.rot), 3.1, spec.z - lx * Math.sin(spec.rot));
   signs.push(sign);
 }
 
@@ -176,9 +193,10 @@ function backdrop(root: THREE.Group, animated: Animated[]): void {
 
 export function buildKampong(): Kampong {
   const staticRoot = new THREE.Group();
+  const modeRoots: Record<GameMode, THREE.Group> = { hvh: new THREE.Group(), hvc: new THREE.Group() };
   const dynamics = new THREE.Group();
   const animated: Animated[] = [];
-  const signs: THREE.Sprite[] = [];
+  const signs: Record<GameMode, THREE.Sprite[]> = { hvh: [], hvc: [] };
 
   boardwalk(staticRoot);
 
@@ -186,7 +204,7 @@ export function buildKampong(): Kampong {
     const g = buildHouse(h, i);
     g.position.set(h.x, 0, h.z);
     if (h.flip) g.rotation.y = Math.PI;
-    staticRoot.add(g);
+    (h.only ? modeRoots[h.only] : staticRoot).add(g);
   });
   // Extra stilt houses along the river, beyond the playfield.
   for (const [x, roof] of [[-HW - 8.5, 'rust'], [HW + 8.5, 'zinc']] as [number, House['roof']][]) {
@@ -203,8 +221,33 @@ export function buildKampong(): Kampong {
     else staticRoot.add(g);
   }
 
-  for (const cage of makeCages()) coop(staticRoot, cage, signs);
+  // Human vs Human: a coop in each of two opposite corners.
+  for (const cage of makeCages()) {
+    coop(
+      modeRoots.hvh,
+      {
+        x: cage.x,
+        z: cage.z,
+        hw: cage.halfW,
+        hd: cage.halfD,
+        rot: 0,
+        inward: cage.team === 0 ? 1 : -1,
+        color: CONFIG.colors.team[cage.team],
+        name: CONFIG.modes.hvh.teamNames[cage.team],
+        seed: cage.team,
+      },
+      signs.hvh,
+    );
+  }
+  // Human vs Chicken: one coop in the middle, opening towards the viewer (turned a quarter so its long side runs along x).
+  const mid = makeCenterCage();
+  coop(
+    modeRoots.hvc,
+    { x: mid.x, z: mid.z, hw: mid.halfD, hd: mid.halfW, rot: -Math.PI / 2, inward: 1, color: CONFIG.colors.team[0], name: 'Coop', seed: 2 },
+    signs.hvc,
+  );
   backdrop(staticRoot, animated);
 
-  return { statics: bake(staticRoot), dynamics, animated, signs };
+  const modes: Record<GameMode, THREE.Group> = { hvh: bake(modeRoots.hvh), hvc: bake(modeRoots.hvc) };
+  return { statics: bake(staticRoot), dynamics, animated, modes, signs };
 }

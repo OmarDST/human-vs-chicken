@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { blockedAt, terrainAt, terrainHeight, type Terrain } from '../map';
-import { makeCages, insideCage } from '../cage';
+import { blockedAt, HOUSES, houseFootprint, terrainAt, terrainHeight, type Terrain } from '../map';
+import { allCages, insideCage } from '../cage';
 import { cone, hash, ico } from './geo';
 import { mat } from './materials';
 
@@ -222,7 +222,8 @@ function instanced(geo: THREE.BufferGeometry, material: THREE.Material, count: n
 
 export function buildScatter(): THREE.Group {
   const out = new THREE.Group();
-  const cages = makeCages();
+  const cages = allCages();
+  const houses = HOUSES.map(houseFootprint);
   const { halfW, zMax: halfD } = CONFIG.arena;
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
@@ -239,7 +240,10 @@ export function buildScatter(): THREE.Group {
     return list;
   };
   const dry = (x: number, z: number, r: number) =>
-    terrainAt(x, z) === 'grass' && !blockedAt(x, z, r) && !cages.some((c) => insideCage(c, x, z, 0.4));
+    terrainAt(x, z) === 'grass' &&
+    !blockedAt(x, z, r) &&
+    !cages.some((c) => insideCage(c, x, z, 0.4)) &&
+    !houses.some((h) => Math.abs(x - h.x) < h.hw + r && Math.abs(z - h.z) < h.hd + r);
 
   // Tufts: three leaning blades each.
   const blade = (rot: number, lean: number) => {

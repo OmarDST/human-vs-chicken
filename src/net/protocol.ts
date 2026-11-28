@@ -2,6 +2,9 @@ import { CONFIG } from '../game/config';
 
 export type TeamId = 0 | 1;
 export type Phase = 'lobby' | 'playing' | 'ended';
+/** 'hvh' = Human vs Human (two teams catch chickens); 'hvc' = Human vs Chicken (humans catch player-controlled chickens). */
+export type GameMode = 'hvh' | 'hvc';
+export type Role = 'human' | 'chicken';
 export type PlayerState = 'idle' | 'run' | 'dive' | 'recover';
 
 /** Phone -> host. */
@@ -24,10 +27,18 @@ export type HostMsg =
       team: TeamId;
       color: string;
       carrying: boolean;
+      mode: GameMode;
+      /** In Human vs Chicken, which side this phone plays. */
+      role: Role;
+      /** Chicken role: your chicken is being carried to the coop. */
+      held: boolean;
+      /** Chicken role: no free chicken left to control. */
+      spectating: boolean;
       score: [number, number];
       phase: Phase;
       timeLeft: number;
       chickensLeft: number;
+      chickensTotal: number;
       state: PlayerState;
     }
   | { t: 'pong'; ts: number };
@@ -87,10 +98,15 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
         team: raw.team,
         color: typeof raw.color === 'string' ? raw.color : '#888888',
         carrying: raw.carrying === true,
+        mode: raw.mode === 'hvc' ? 'hvc' : 'hvh',
+        role: raw.role === 'chicken' ? 'chicken' : 'human',
+        held: raw.held === true,
+        spectating: raw.spectating === true,
         score: [num(score[0]), num(score[1])],
         phase: raw.phase === 'playing' || raw.phase === 'ended' ? raw.phase : 'lobby',
         timeLeft: num(raw.timeLeft),
         chickensLeft: num(raw.chickensLeft),
+        chickensTotal: num(raw.chickensTotal),
         state:
           raw.state === 'run' || raw.state === 'dive' || raw.state === 'recover' ? raw.state : 'idle',
       };

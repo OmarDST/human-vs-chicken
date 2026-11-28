@@ -11,6 +11,8 @@ export const CONFIG = {
   round: {
     seconds: 150,
     chickens: 16,
+    /** Human vs Chicken always has this many chickens (some player-controlled, the rest wandering). */
+    chickensHvc: 20,
     /** Seconds the results screen shows before the host may start again. */
     endedSeconds: 3,
   },
@@ -30,6 +32,24 @@ export const CONFIG = {
     topInset: 2.0,
     halfW: 1.7,
     halfD: 2.1,
+    /** Human vs Chicken: the single coop in the middle of the kampong, open towards the viewer. */
+    center: { x: 3.2, z: 1.4, halfW: 2.4, halfD: 1.9, cols: 5, rows: 4 },
+  },
+
+  modes: {
+    hvh: { name: 'Human vs Human', teamNames: ['Red', 'Blue'] },
+    hvc: { name: 'Human vs Chicken', teamNames: ['Humans', 'Chickens'] },
+  } as { hvh: { name: string; teamNames: [string, string] }; hvc: { name: string; teamNames: [string, string] } },
+
+  /** A chicken steered by a player: runs on the stick, JUMP is a flap-dash with a hop. */
+  pawn: {
+    speed: 6.0,
+    accel: 40,
+    dashSpeed: 11,
+    dashTime: 0.32,
+    hopVelocity: 5.2,
+    /** Seconds before the next flap-dash. */
+    cooldown: 1.1,
   },
 
   /** Interactive scenery: trees and washing lines shake when hit, small things get knocked about. */

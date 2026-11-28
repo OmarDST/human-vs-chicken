@@ -44,6 +44,8 @@ interface PlayerView {
   phase: number;
   gy: number;
   handsReady: boolean;
+  /** Whether the human body is currently shown (chicken players have none during a round). */
+  shown: boolean;
 }
 
 interface ChickenView {
@@ -54,6 +56,10 @@ interface ChickenView {
   legs: [THREE.Group, THREE.Group];
   phase: number;
   gy: number;
+  /** Ring + name tag while a player steers this chicken. */
+  ring: THREE.Mesh | null;
+  tag: THREE.Sprite | null;
+  tagKey: string;
 }
 
 const CHICKEN_LOOKS = [
@@ -70,6 +76,7 @@ const armGeo = cyl(0.085, 0.07, 1, 6);
 const handGeo = ico(0.22, 1);
 const haloGeo = new THREE.SphereGeometry(CONFIG.player.handRadius, 14, 10);
 const ringGeo = new THREE.RingGeometry(0.66, 0.84, 28);
+const chickenRingGeo = new THREE.RingGeometry(0.52, 0.68, 24);
 
 /** Builds, animates and removes the 3D models for players and chickens. */
 export class Characters {
@@ -188,6 +195,7 @@ export class Characters {
       phase: 0,
       gy: 0,
       handsReady: false,
+      shown: true,
     };
   }
 
@@ -200,6 +208,15 @@ export class Characters {
         v = this.makePlayerView(p);
         this.players.set(p.id, v);
       }
+      // Chicken players steer a chicken during a round, so their human body is hidden.
+      const show = !this.world.isPawn(p);
+      if (show !== v.shown) {
+        v.shown = show;
+        v.group.visible = v.ring.visible = v.label.visible = show;
+        for (const m of [...v.arms, ...v.hands]) m.visible = show;
+        if (!show) for (const h of v.halos) h.visible = false;
+      }
+      if (!show) continue;
       // Team or colour may change in the lobby.
       v.shirt.color.set(p.color);
       v.sampin.color.set(CONFIG.colors.team[p.team]);
@@ -342,7 +359,7 @@ export class Characters {
     const legs: [THREE.Group, THREE.Group] = [mkLeg(-0.1), mkLeg(0.1)];
 
     this.scene.add(group);
-    return { group, body: root, head, wings, legs, phase: c.id * 1.7, gy: 0 };
+    return { group, body: root, head, wings, legs, phase: c.id * 1.7, gy: 0, ring: null, tag: null, tagKey: '' };
   }
 
   private syncChickens(alpha: number, dt: number, time: number): void {
@@ -395,11 +412,55 @@ export class Characters {
       v.wings[1].rotation.z = flap;
       v.legs[0].rotation.x = legSwing;
       v.legs[1].rotation.x = -legSwing;
+      this.syncTag(c, v, x, y + v.gy, z, time);
     }
     for (const [c, v] of this.chickens) {
       if (live.has(c)) continue;
       this.scene.remove(v.group);
+      this.clearTag(v);
       this.chickens.delete(c);
+    }
+  }
+
+  /** A ring and name tag mark the chickens that players are steering. */
+  private syncTag(c: Chicken, v: ChickenView, x: number, y: number, z: number, time: number): void {
+    const owner = c.controller !== null && c.state !== 'caged' ? this.world.players.get(c.controller) : undefined;
+    if (!owner) {
+      this.clearTag(v);
+      return;
+    }
+    if (!v.ring) {
+      v.ring = new THREE.Mesh(chickenRingGeo, new THREE.MeshBasicMaterial({ color: owner.color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+      v.ring.rotation.x = -Math.PI / 2;
+      this.scene.add(v.ring);
+    }
+    (v.ring.material as THREE.MeshBasicMaterial).color.set(owner.color);
+    v.ring.visible = c.state === 'free';
+    v.ring.position.set(x, y - c.y + 0.05, z);
+    v.ring.scale.setScalar(1 + Math.sin(time * 6) * 0.07);
+
+    const key = `${owner.name}|${owner.color}`;
+    if (key !== v.tagKey) {
+      this.clearTag(v, false);
+      v.tagKey = key;
+      v.tag = makeLabel(owner.name, owner.color, 2.2, 0.55);
+      this.scene.add(v.tag);
+    }
+    v.tag!.position.set(x, y + 1.35, z);
+  }
+
+  private clearTag(v: ChickenView, ring = true): void {
+    if (v.tag) {
+      this.scene.remove(v.tag);
+      v.tag.material.map?.dispose();
+      v.tag.material.dispose();
+      v.tag = null;
+      v.tagKey = '';
+    }
+    if (ring && v.ring) {
+      this.scene.remove(v.ring);
+      (v.ring.material as THREE.Material).dispose();
+      v.ring = null;
     }
   }
 }

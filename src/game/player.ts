@@ -43,6 +43,8 @@ export interface Player {
   jumpBuffer: number;
   /** Id of the carried chicken, if any. */
   carrying: number | null;
+  /** Human vs Chicken: id of the chicken this player steers (null for humans, and for chickens with none left). */
+  pawn: number | null;
 }
 
 export type PlayerEvent = 'dive' | 'land';
@@ -76,6 +78,7 @@ export function createPlayer(init: {
     jumpSeen: null,
     jumpBuffer: 0,
     carrying: null,
+    pawn: null,
   };
 }
 
