@@ -44,7 +44,7 @@ export class Lobby {
     this.el.innerHTML = `
       <div class="panel">
         <h1>Chicken Catch</h1>
-        <p class="sub">Scan with your phone to join. Same Wi-Fi as this screen.</p>
+        <p class="sub">Tangkap Ayam! Scan with your phone to join. Same Wi-Fi as this screen.</p>
         <div class="lobby-body">
           <div class="qr-col">
             <canvas class="qr" width="280" height="280"></canvas>

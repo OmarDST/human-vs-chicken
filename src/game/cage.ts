@@ -11,10 +11,10 @@ export interface Cage {
 }
 
 export function makeCages(): [Cage, Cage] {
-  const { offsetX, halfW, halfD } = CONFIG.cage;
+  const { offsetX, halfW, halfD, z } = CONFIG.cage;
   return [
-    { team: 0, x: -offsetX, z: 0, halfW, halfD },
-    { team: 1, x: offsetX, z: 0, halfW, halfD },
+    { team: 0, x: -offsetX, z, halfW, halfD },
+    { team: 1, x: offsetX, z, halfW, halfD },
   ];
 }
 

@@ -9,20 +9,49 @@ export const CONFIG = {
   nameMax: 12,
 
   round: {
-    seconds: 120,
-    chickens: 12,
+    seconds: 150,
+    chickens: 16,
     /** Seconds the results screen shows before the host may start again. */
     endedSeconds: 3,
   },
 
-  arena: { halfW: 20, halfD: 12 },
+  /**
+   * Playfield: x within +-halfW, z from zMin (the river boardwalk) to zMax. About 34 x 21 m, which the tilted
+   * camera shows at roughly the shape of a widescreen, so the field fills the screen.
+   */
+  arena: { halfW: 17, zMin: -8.5, zMax: 14 },
 
   cage: {
     /** Cage centre x offset from the arena centre (team 0 on the left, team 1 on the right). */
-    offsetX: 16.5,
+    offsetX: 14.25,
+    /** Cage centre z. */
+    z: 2.75,
     halfW: 2.4,
     halfD: 3.4,
   },
+
+  /**
+   * How each ground type changes movement. `speed` scales run speed; `slide` scales the
+   * belly-slide friction after a dive (below 1 is slippery, above 1 grips). Chickens use `speed` too.
+   */
+  terrain: {
+    grass: { speed: 1, slide: 1 },
+    path: { speed: 1.1, slide: 1 },
+    mud: { speed: 0.6, slide: 0.5 },
+    water: { speed: 0.45, slide: 2.5 },
+    boardwalk: { speed: 1, slide: 1 },
+  },
+  /** How much chickens dislike stepping on each ground type when steering (higher = avoid harder). */
+  chickenTerrainPenalty: { grass: 0, path: 0, mud: 0.9, water: 1.7, boardwalk: 0.1 },
+
+  /** Footer ad slot on the host screen. Set `image` (and `link`) to show a real banner. */
+  ads: {
+    enabled: true,
+    height: 56,
+    image: '',
+    link: '',
+    label: 'Iklan / Your ad here',
+  } as { enabled: boolean; height: number; image: string; link: string; label: string },
 
   player: {
     radius: 0.5,

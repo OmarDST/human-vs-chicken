@@ -1,6 +1,10 @@
 import { CONFIG } from './config';
 import type { TeamId } from '../net/protocol';
 import type { Player } from './player';
+import { insideCage, makeCages } from './cage';
+import { blockedAt, terrainAt } from './map';
+
+const CAGES = makeCages();
 
 export interface Chicken {
   id: number;
@@ -30,6 +34,8 @@ export interface Chicken {
   hopTimer: number;
   zig: number;
   zigTimer: number;
+  /** Index of the steering direction chosen last tick (for a little hysteresis). */
+  steerIdx: number;
 }
 
 export type Rng = () => number;
@@ -58,12 +64,14 @@ export function createChicken(id: number, x: number, z: number, rng: Rng): Chick
     hopTimer: 0,
     zig: 0,
     zigTimer: 0,
+    steerIdx: -1,
   };
 }
 
 /**
  * One tick of a free chicken: wander when calm, flee (zig-zagging, and hopping when
- * panicked) from nearby players. Chickens get cornered against walls on purpose.
+ * panicked) from nearby players, steering around mud, water and obstacles. Chickens can still
+ * get cornered against walls or herded into the wet.
  */
 export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], rng: Rng): void {
   const cfg = CONFIG.chicken;
@@ -73,8 +81,6 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
   let tx = 0;
   let tz = 0;
   let nearest = Infinity;
-  let nearX = 0;
-  let nearZ = 0;
   for (const p of threats) {
     const dx = c.x - p.x;
     const dz = c.z - p.z;
@@ -84,11 +90,7 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
     const inv = d > 1e-4 ? 1 / d : 0;
     tx += dx * inv * w;
     tz += dz * inv * w;
-    if (d < nearest) {
-      nearest = d;
-      nearX = p.x;
-      nearZ = p.z;
-    }
+    if (d < nearest) nearest = d;
   }
 
   const grounded = c.y <= 0 && c.vy <= 0;
@@ -143,22 +145,9 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
     speed = cfg.wanderSpeed;
   }
 
-  // Wall steering: do not run into a wall, slide along it instead.
-  const { halfW, halfD } = CONFIG.arena;
-  const margin = 1.5;
-  if (dirX * Math.sign(c.x) > 0 && Math.abs(c.x) > halfW - margin) {
-    dirX = 0;
-    if (Math.abs(dirZ) < 0.4) dirZ = fleeing ? (c.z >= nearZ ? 1 : -1) : c.z > 0 ? -1 : 1;
-  }
-  if (dirZ * Math.sign(c.z) > 0 && Math.abs(c.z) > halfD - margin) {
-    dirZ = 0;
-    if (Math.abs(dirX) < 0.4) dirX = fleeing ? (c.x >= nearX ? 1 : -1) : c.x > 0 ? -1 : 1;
-  }
-  const dl = Math.hypot(dirX, dirZ);
-  if (dl > 1e-6) {
-    dirX /= dl;
-    dirZ /= dl;
-  }
+  // Steer around hazards (water, mud, solid props, walls, coops) instead of straight at the target.
+  if (dirX !== 0 || dirZ !== 0) [dirX, dirZ] = steer(c, dirX, dirZ);
+  speed *= CONFIG.terrain[terrainAt(c.x, c.z)].speed;
 
   // Horizontal velocity toward the target.
   const tvx = dirX * speed;
@@ -183,9 +172,47 @@ export function stepChicken(c: Chicken, dt: number, threats: readonly Player[], 
     if (c.vy < 0) c.vy = 0;
   }
 
+  const { halfW, zMin, zMax } = CONFIG.arena;
   c.x += c.vx * dt;
   c.z += c.vz * dt;
   c.x = Math.max(-halfW + cfg.radius, Math.min(halfW - cfg.radius, c.x));
-  c.z = Math.max(-halfD + cfg.radius, Math.min(halfD - cfg.radius, c.z));
+  c.z = Math.max(zMin + cfg.radius, Math.min(zMax - cfg.radius, c.z));
   if (Math.hypot(c.vx, c.vz) > 0.3) c.yaw = Math.atan2(c.vx, c.vz);
+}
+
+const CANDIDATES = 12;
+
+/** How bad it is for a chicken to stand at (x, z): wet, muddy, blocked, against a wall or in a coop. */
+function hazard(x: number, z: number): number {
+  const { halfW, zMin, zMax } = CONFIG.arena;
+  let h = CONFIG.chickenTerrainPenalty[terrainAt(x, z)];
+  if (blockedAt(x, z, CONFIG.chicken.radius + 0.25)) h += 2.2;
+  if (Math.abs(x) > halfW - 0.8 || z < zMin + 0.8 || z > zMax - 0.8) h += 2;
+  for (const cage of CAGES) if (insideCage(cage, x, z, CONFIG.chicken.radius + 0.3)) h += 2;
+  return h;
+}
+
+/**
+ * Picks the best of a ring of candidate headings: close to the wanted direction, but with the
+ * ground 1 m and 2.4 m ahead scored for hazards. A fleeing chicken therefore swerves around
+ * mud and water, unless every other way is worse (it can still be herded in).
+ */
+function steer(c: Chicken, wantX: number, wantZ: number): [number, number] {
+  let best = -Infinity;
+  let bestIdx = 0;
+  for (let i = 0; i < CANDIDATES; i++) {
+    const a = (i / CANDIDATES) * Math.PI * 2;
+    const cx = Math.sin(a);
+    const cz = Math.cos(a);
+    let score = cx * wantX + cz * wantZ;
+    score -= hazard(c.x + cx, c.z + cz) + 0.8 * hazard(c.x + cx * 2.4, c.z + cz * 2.4);
+    if (i === c.steerIdx) score += 0.12;
+    if (score > best) {
+      best = score;
+      bestIdx = i;
+    }
+  }
+  c.steerIdx = bestIdx;
+  const a = (bestIdx / CANDIDATES) * Math.PI * 2;
+  return [Math.sin(a), Math.cos(a)];
 }

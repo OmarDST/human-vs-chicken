@@ -7,8 +7,8 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #1b2a1b;
-  color: #fff;
+  background: #2a1c11;
+  color: #fff6e3;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 #app {
@@ -29,10 +29,16 @@ body {
   background: #ffcc33;
   color: #3a2a00;
   cursor: pointer;
+  box-shadow: 0 4px 0 #a8741a;
+}
+.btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #a8741a;
 }
 .btn.secondary {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
+  background: rgba(255, 240, 210, 0.16);
+  color: #fff6e3;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
 }
 .btn:disabled {
   opacity: 0.4;
@@ -40,7 +46,19 @@ body {
 }
 
 /* ---------- host ---------- */
+.host {
+  position: absolute;
+  inset: 0;
+  --footer-h: 0px;
+}
 .stage,
+.ui {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: var(--footer-h);
+}
 .stage canvas {
   position: absolute;
   inset: 0;
@@ -49,9 +67,55 @@ body {
   display: block;
 }
 .ui {
-  position: absolute;
-  inset: 0;
   pointer-events: none;
+}
+
+/* ---------- ad footer ---------- */
+.ad-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--footer-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  background: linear-gradient(#5a3a22, #3b2514);
+  border-top: 3px solid #c28a52;
+}
+.ad-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: min(728px, 100%);
+  border-radius: 6px;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.ad-slot img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+.ad-slot.placeholder {
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  color: #f3dcb0;
+  border: 2px dashed rgba(243, 220, 176, 0.5);
+  background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.04) 0 10px, transparent 10px 20px);
+}
+.ad-tag {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+  font-size: 0.6rem;
+  opacity: 0.55;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .ui .overlay,
 .ui .hud {
@@ -66,10 +130,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10, 20, 10, 0.45);
+  background: rgba(30, 18, 8, 0.4);
 }
 .panel {
-  background: rgba(20, 30, 20, 0.88);
+  background: linear-gradient(rgba(84, 54, 30, 0.94), rgba(52, 33, 18, 0.95));
+  border: 3px solid #c28a52;
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.22), 0 18px 40px rgba(0, 0, 0, 0.4);
   border-radius: 1.2rem;
   padding: 1.6rem 2rem;
   max-width: min(960px, 94vw);
@@ -79,6 +145,8 @@ body {
 .panel h1 {
   margin: 0 0 0.2rem;
   font-size: 2.2rem;
+  color: #ffd86b;
+  text-shadow: 0 3px 0 #7a4a1a;
 }
 .sub,
 .hint {
@@ -158,7 +226,7 @@ body {
   padding: 0.7rem;
   border-radius: 0.8rem;
   border-top: 6px solid var(--team);
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 240, 210, 0.09);
   text-align: left;
 }
 .team h2 {
@@ -210,6 +278,8 @@ body {
   font-size: 1.8rem;
   border-radius: 0.8rem;
   background: var(--team);
+  border: 3px solid rgba(255, 236, 190, 0.85);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
   min-width: 9rem;
   text-align: center;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
@@ -217,7 +287,9 @@ body {
 .center {
   padding: 0.3rem 1rem;
   border-radius: 0.8rem;
-  background: rgba(0, 0, 0, 0.55);
+  background: linear-gradient(#6a4526, #46291a);
+  border: 3px solid #c28a52;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
   text-align: center;
 }
 .timer {
@@ -241,7 +313,7 @@ body {
 }
 .toast {
   padding: 0.4rem 0.8rem;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(58, 36, 20, 0.85);
   border-left: 5px solid #fff;
   border-radius: 0.4rem;
   font-size: 0.95rem;
@@ -300,7 +372,7 @@ body.controller {
   inset: 0;
   --team: #888;
   --me: #888;
-  background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--team) 55%, #101510), #101510 70%);
+  background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--team) 55%, #1d130c), #1d130c 70%);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 .pad.offline {

@@ -1,7 +1,8 @@
 import { CONFIG } from '../game/config';
-import { Renderer } from '../game/render';
+import { Renderer } from '../game/render/scene';
 import { World } from '../game/world';
 import { HostNet } from '../net/host';
+import { mountAdBanner } from './adBanner';
 import { Hud } from './hud';
 import { KeyboardPlayer } from './keyboard';
 import { Lobby } from './lobby';
@@ -11,7 +12,8 @@ export function mountHost(root: HTMLElement): void {
   const params = new URLSearchParams(location.search);
   const useStun = params.get('stun') === '1';
 
-  root.innerHTML = '<div class="stage"></div><div class="ui"></div>';
+  root.innerHTML = '<div class="host"><div class="stage"></div><div class="ui"></div></div>';
+  mountAdBanner(root.querySelector<HTMLElement>('.host')!);
   const stage = root.querySelector<HTMLElement>('.stage')!;
   const ui = root.querySelector<HTMLElement>('.ui')!;
 
@@ -70,6 +72,7 @@ export function mountHost(root: HTMLElement): void {
       for (const e of world.drainEvents()) {
         if (e.type === 'phase') showPhase();
         hud.handleEvent(e);
+        renderer.handleEvent(e);
       }
       acc -= dt;
     }
@@ -80,5 +83,5 @@ export function mountHost(root: HTMLElement): void {
   requestAnimationFrame(frame);
 
   // Handy for poking at the game from the dev console.
-  (window as unknown as { chicken: unknown }).chicken = { world, net };
+  (window as unknown as { chicken: unknown }).chicken = { world, net, renderer };
 }

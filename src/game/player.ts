@@ -1,5 +1,6 @@
 import { CONFIG } from './config';
 import type { PlayerState, TeamId } from '../net/protocol';
+import type { Terrain } from './map';
 
 export interface Vec3 {
   x: number;
@@ -108,15 +109,16 @@ function approach2(p: Player, tx: number, tz: number, maxDelta: number): void {
 }
 
 /** Advances one player by dt. Returns a one-shot event when a dive starts or ends. */
-export function stepPlayer(p: Player, dt: number): PlayerEvent | null {
+export function stepPlayer(p: Player, dt: number, terrain: Terrain = 'grass'): PlayerEvent | null {
   const cfg = CONFIG.player;
+  const ground = CONFIG.terrain[terrain];
   p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
   p.stateTime += dt;
   let event: PlayerEvent | null = null;
 
   if (p.state === 'idle' || p.state === 'run') {
     const { dx, dz, strength } = stickToWorld(p.input);
-    const speed = cfg.runSpeed * (p.carrying !== null ? cfg.carrySpeedMul : 1) * strength;
+    const speed = cfg.runSpeed * (p.carrying !== null ? cfg.carrySpeedMul : 1) * strength * ground.speed;
     approach2(p, dx * speed, dz * speed, cfg.accel * dt);
     if (strength > 0) p.yaw = turnToward(p.yaw, Math.atan2(dx, dz), cfg.turnRate * dt);
     const next: PlayerState = Math.hypot(p.vx, p.vz) > 0.3 ? 'run' : 'idle';
@@ -125,7 +127,9 @@ export function stepPlayer(p: Player, dt: number): PlayerEvent | null {
       p.stateTime = 0;
     }
 
-    if (p.jumpBuffer > 0) {
+    if (p.jumpBuffer > 0 && terrain === 'water') {
+      p.jumpBuffer = 0; // cannot dive while wading
+    } else if (p.jumpBuffer > 0) {
       // Dive forward along the facing direction: fast horizontally, a small hop upwards.
       p.jumpBuffer = 0;
       p.vx = Math.sin(p.yaw) * cfg.diveSpeed;
@@ -148,7 +152,7 @@ export function stepPlayer(p: Player, dt: number): PlayerEvent | null {
   } else {
     // recover: belly-slide to a stop, no control
     const speed = Math.hypot(p.vx, p.vz);
-    const slowed = Math.max(0, speed - cfg.slideFriction * dt);
+    const slowed = Math.max(0, speed - cfg.slideFriction * ground.slide * dt);
     if (speed > 1e-6) {
       p.vx *= slowed / speed;
       p.vz *= slowed / speed;

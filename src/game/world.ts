@@ -1,16 +1,18 @@
 import { CONFIG } from './config';
 import { Cage, cageSlot, insideCage, makeCages, pushOutOfCage } from './cage';
 import { Chicken, createChicken, Rng, stepChicken } from './chicken';
+import { pickClear, resolveObstacles, terrainAt } from './map';
 import { createPlayer, handPositions, handsActive, Player, stepPlayer } from './player';
 import { jumpIsNewer, Phase, TeamId } from '../net/protocol';
 
+/** Events carry the floor position (x, z) so the renderer can place particles. */
 export type GameEvent =
-  | { type: 'dive'; player: number }
-  | { type: 'land'; player: number }
-  | { type: 'catch'; player: number; chicken: number }
-  | { type: 'drop'; player: number; chicken: number; reason: 'dive' | 'stolen' | 'disconnect' }
-  | { type: 'steal'; thief: number; victim: number }
-  | { type: 'score'; player: number; team: TeamId; chicken: number }
+  | { type: 'dive'; player: number; x: number; z: number }
+  | { type: 'land'; player: number; x: number; z: number }
+  | { type: 'catch'; player: number; chicken: number; x: number; z: number }
+  | { type: 'drop'; player: number; chicken: number; reason: 'dive' | 'stolen' | 'disconnect'; x: number; z: number }
+  | { type: 'steal'; thief: number; victim: number; x: number; z: number }
+  | { type: 'score'; player: number; team: TeamId; chicken: number; x: number; z: number }
   | { type: 'phase'; phase: Phase };
 
 export function makeRng(seed: number): Rng {
@@ -133,8 +135,15 @@ export class World {
   private respawn(p: Player): void {
     const cage = this.cages[p.team];
     const side = p.team === 0 ? 1 : -1;
-    p.x = cage.x + side * (cage.halfW + 3.5 + this.rng() * 1.5);
-    p.z = (this.rng() - 0.5) * 2 * (CONFIG.arena.halfD - 3);
+    const xa = cage.x + side * (cage.halfW + 2.5);
+    const xb = cage.x + side * (cage.halfW + 6.5);
+    const spot = pickClear(
+      this.rng,
+      { x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: -6.5, z1: 8 },
+      0.8,
+    ) ?? { x: cage.x + side * (cage.halfW + 3), z: 0 };
+    p.x = spot.x;
+    p.z = spot.z;
     p.y = 0;
     p.vx = p.vz = p.vy = 0;
     p.yaw = p.team === 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -197,19 +206,14 @@ export class World {
 
   private spawnChickens(): void {
     this.chickens = [];
-    const { halfW, halfD } = CONFIG.arena;
-    const minGap = CONFIG.chicken.radius * 3;
-    // Keep the middle region, well away from the cages.
-    const spanX = Math.min(halfW, CONFIG.cage.offsetX - CONFIG.cage.halfW - 3);
+    // Dry open ground in the middle of the kampong, well away from the coops and the river.
+    const spanX = CONFIG.cage.offsetX - CONFIG.cage.halfW - 4;
+    const box = { x0: -spanX, x1: spanX, z0: -6.8, z1: CONFIG.arena.zMax - 2 };
     for (let i = 0; i < CONFIG.round.chickens; i++) {
-      let x = 0;
-      let z = 0;
-      for (let tries = 0; tries < 30; tries++) {
-        x = (this.rng() - 0.5) * 2 * spanX;
-        z = (this.rng() - 0.5) * 2 * (halfD - 1.5);
-        if (!this.chickens.some((c) => Math.hypot(c.x - x, c.z - z) < minGap)) break;
-      }
-      this.chickens.push(createChicken(i, x, z, this.rng));
+      const spot =
+        pickClear(this.rng, box, 0.9, this.chickens, CONFIG.chicken.radius * 3) ??
+        pickClear(this.rng, box, 0.6) ?? { x: 0, z: 1 };
+      this.chickens.push(createChicken(i, spot.x, spot.z, this.rng));
     }
   }
 
@@ -217,7 +221,7 @@ export class World {
 
   step(dt: number): void {
     this.tick++;
-    const { halfW, halfD } = CONFIG.arena;
+    const { halfW, zMin, zMax } = CONFIG.arena;
     const pr = CONFIG.player.radius;
 
     for (const p of this.players.values()) {
@@ -237,17 +241,27 @@ export class World {
     for (const p of this.players.values()) if (p.connected) active.push(p);
 
     for (const p of active) {
-      const ev = stepPlayer(p, dt);
+      const ev = stepPlayer(p, dt, terrainAt(p.x, p.z));
       if (ev === 'dive') {
         if (p.carrying !== null) this.dropChicken(p, 'dive');
-        this.events.push({ type: 'dive', player: p.id });
+        this.events.push({ type: 'dive', player: p.id, x: p.x, z: p.z });
       } else if (ev === 'land') {
-        this.events.push({ type: 'land', player: p.id });
+        this.events.push({ type: 'land', player: p.id, x: p.x, z: p.z });
       }
       p.x = Math.max(-halfW + pr, Math.min(halfW - pr, p.x));
-      p.z = Math.max(-halfD + pr, Math.min(halfD - pr, p.z));
+      p.z = Math.max(zMin + pr, Math.min(zMax - pr, p.z));
+      // Houses and props are solid: running slides along them, a dive that hits one stops dead.
+      const hit = resolveObstacles(p, pr);
+      resolveObstacles(p, pr); // second pass settles tight corners between two solids
+      if (hit && p.state === 'dive') p.vx = p.vz = 0;
     }
     this.separatePlayers(active);
+    // Pushing players apart must not shove anyone into a wall.
+    for (const p of active) {
+      p.x = Math.max(-halfW + pr, Math.min(halfW - pr, p.x));
+      p.z = Math.max(zMin + pr, Math.min(zMax - pr, p.z));
+      resolveObstacles(p, pr);
+    }
 
     if (this.phase === 'playing') {
       this.timeLeft = Math.max(0, this.timeLeft - dt);
@@ -288,6 +302,8 @@ export class World {
     for (const c of this.chickens) {
       if (c.state === 'free') {
         stepChicken(c, dt, active, this.rng);
+        resolveObstacles(c, cr);
+        resolveObstacles(c, cr);
         for (const cage of this.cages) pushOutOfCage(cage, c, cr);
       } else if (c.state === 'carried') {
         const p = c.carrier === null ? undefined : this.players.get(c.carrier);
@@ -329,7 +345,7 @@ export class World {
           best.carrier = p.id;
           best.vx = best.vz = best.vy = 0;
           p.carrying = best.id;
-          this.events.push({ type: 'catch', player: p.id, chicken: best.id });
+          this.events.push({ type: 'catch', player: p.id, chicken: best.id, x: best.x, z: best.z });
         }
       }
 
@@ -342,7 +358,7 @@ export class World {
           );
           if (hit) {
             this.dropChicken(v, 'stolen');
-            this.events.push({ type: 'steal', thief: p.id, victim: v.id });
+            this.events.push({ type: 'steal', thief: p.id, victim: v.id, x: v.x, z: v.z });
           }
         }
       }
@@ -365,7 +381,7 @@ export class World {
       c.vx = c.vz = c.vy = 0;
       p.carrying = null;
       this.scores[p.team]++;
-      this.events.push({ type: 'score', player: p.id, team: p.team, chicken: c.id });
+      this.events.push({ type: 'score', player: p.id, team: p.team, chicken: c.id, x: cage.x, z: cage.z });
     }
   }
 
@@ -382,6 +398,6 @@ export class World {
     c.vx = Math.sin(a) * CONFIG.carry.dropKick;
     c.vz = Math.cos(a) * CONFIG.carry.dropKick;
     c.vy = 2;
-    this.events.push({ type: 'drop', player: p.id, chicken: c.id, reason });
+    this.events.push({ type: 'drop', player: p.id, chicken: c.id, reason, x: p.x, z: p.z });
   }
 }

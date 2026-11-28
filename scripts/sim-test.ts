@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config';
 import { insideCage, pushOutOfCage } from '../src/game/cage';
-import { handPositions } from '../src/game/player';
+import { blockedAt, BOARDWALK, HOUSES, houseFootprint, PROPS, resolveObstacles, terrainAt, type Terrain } from '../src/game/map';
+import { createPlayer, handPositions, stepPlayer } from '../src/game/player';
 import { World } from '../src/game/world';
 import { jumpIsNewer, parseClientMsg, parseRoute, buildJoinUrl } from '../src/net/protocol';
 
@@ -185,7 +186,9 @@ test('carrying slows the player down', () => {
   w.chickens[0].carrier = p.id;
   w.setInput(p.id, 0, 1, 0);
   run(w, 1);
-  assert.ok(Math.abs(p.vz) < CONFIG.player.runSpeed * CONFIG.player.carrySpeedMul + 1e-6);
+  const ground = CONFIG.terrain[terrainAt(p.x, p.z)].speed;
+  assert.ok(Math.abs(p.vz) <= CONFIG.player.runSpeed * CONFIG.player.carrySpeedMul * ground + 1e-6);
+  assert.ok(Math.abs(p.vz) < CONFIG.player.runSpeed * ground - 0.5, 'slower than an empty-handed runner');
 });
 
 console.log('cages and scoring');
@@ -298,7 +301,7 @@ test('a calm chicken wanders slowly; a close player makes it flee and hop', () =
     w.step(DT);
     maxSpeed = Math.max(maxSpeed, Math.hypot(c.vx, c.vz));
   }
-  assert.ok(maxSpeed <= CONFIG.chicken.wanderSpeed + 1e-6, `wander speed ${maxSpeed}`);
+  assert.ok(maxSpeed <= CONFIG.chicken.wanderSpeed * CONFIG.terrain.path.speed + 1e-6, `wander speed ${maxSpeed}`);
 
   // Now a player right next to it.
   p.x = c.x - 1.5;
@@ -318,15 +321,15 @@ test('fleeing chickens never leave the arena or enter a cage, even when cornered
   w.start();
   for (const c of w.chickens) {
     c.x = CONFIG.arena.halfW - 2;
-    c.z = CONFIG.arena.halfD - 2;
+    c.z = CONFIG.arena.zMax - 2;
   }
   for (let i = 0; i < 300; i++) {
     // hunter orbits the chickens without diving
     p.x = CONFIG.arena.halfW - 6 + Math.sin(i / 10) * 2;
-    p.z = CONFIG.arena.halfD - 6 + Math.cos(i / 10) * 2;
+    p.z = CONFIG.arena.zMax - 6 + Math.cos(i / 10) * 2;
     w.step(DT);
     for (const c of w.chickens) {
-      assert.ok(Math.abs(c.x) <= CONFIG.arena.halfW && Math.abs(c.z) <= CONFIG.arena.halfD);
+      assert.ok(Math.abs(c.x) <= CONFIG.arena.halfW && c.z >= CONFIG.arena.zMin && c.z <= CONFIG.arena.zMax);
       for (const cage of w.cages) assert.ok(!insideCage(cage, c.x, c.z), 'chicken inside cage');
     }
   }
@@ -381,7 +384,7 @@ test('chickens flee, stay in bounds, and can be caught by chasing bots', () => {
     }
     for (const c of w.chickens) {
       assert.ok(Number.isFinite(c.x + c.y + c.z), 'NaN position');
-      assert.ok(Math.abs(c.x) <= CONFIG.arena.halfW && Math.abs(c.z) <= CONFIG.arena.halfD, `chicken out of bounds ${c.x},${c.z}`);
+      assert.ok(Math.abs(c.x) <= CONFIG.arena.halfW && c.z >= CONFIG.arena.zMin && c.z <= CONFIG.arena.zMax, `chicken out of bounds ${c.x},${c.z}`);
       assert.ok(c.y >= 0);
     }
   }
@@ -394,6 +397,155 @@ test('hand positions follow the facing direction', () => {
   const [l, r] = handPositions(p);
   assert.ok(l.x > p.x && r.x > p.x);
   assert.ok(Math.abs(l.z - r.z) > 0.5);
+});
+
+console.log('kampong terrain');
+test('terrain lookup: priorities and zones', () => {
+  assert.equal(terrainAt(0, BOARDWALK.z), 'boardwalk', 'boardwalk over the river');
+  assert.equal(terrainAt(0, BOARDWALK.z, true), 'water', 'water under the boardwalk');
+  assert.equal(terrainAt(-10, -10), 'water');
+  assert.equal(terrainAt(-9 * 0.75, 6 * 0.75), 'mud');
+  assert.equal(terrainAt(9 * 0.75, 6.5 * 0.75), 'water', 'village pond');
+  assert.equal(terrainAt(0, 0.3), 'path');
+  assert.equal(terrainAt(-17, 3), 'grass');
+});
+
+/** Distance covered in `sec` seconds of full-speed running on a fixed terrain. */
+function runDistance(terrain: Terrain, sec = 0.5): number {
+  const p = createPlayer({ id: 1, token: 'token-run1', name: 'r', team: 0, color: '#fff' });
+  p.input = { x: 1, y: 0 };
+  for (let i = 0; i < Math.round(sec * CONFIG.tickHz); i++) stepPlayer(p, DT, terrain);
+  return p.x;
+}
+test('mud and water slow the player down, the path speeds them up', () => {
+  const grass = runDistance('grass');
+  assert.ok(runDistance('mud') < grass * 0.75, 'mud slower');
+  assert.ok(runDistance('water') < runDistance('mud'), 'water slowest');
+  assert.ok(runDistance('path') > grass, 'path faster');
+});
+test('belly-slides last longer in mud and stop short in water', () => {
+  const slide = (terrain: Terrain) => {
+    const p = createPlayer({ id: 1, token: 'token-sld1', name: 's', team: 0, color: '#fff' });
+    p.state = 'recover';
+    p.vx = CONFIG.player.diveSpeed;
+    for (let i = 0; i < Math.round(CONFIG.player.recoverTime * CONFIG.tickHz) - 1; i++) stepPlayer(p, DT, terrain);
+    return p.x;
+  };
+  assert.ok(slide('mud') > slide('grass'), 'mud slide longer');
+  assert.ok(slide('water') < slide('grass'), 'water slide shorter');
+});
+test('cannot dive while wading in water', () => {
+  const p = createPlayer({ id: 1, token: 'token-dwt1', name: 'd', team: 0, color: '#fff' });
+  p.jumpBuffer = 0.2;
+  stepPlayer(p, DT, 'water');
+  assert.notEqual(p.state, 'dive');
+  assert.equal(p.jumpBuffer, 0);
+  p.jumpBuffer = 0.2;
+  stepPlayer(p, DT, 'grass');
+  assert.equal(p.state, 'dive');
+});
+test('obstacles push circles out (houses and props are solid)', () => {
+  const h = HOUSES[4]; // land house
+  const fp = houseFootprint(h);
+  const pos = { x: fp.x, z: fp.z };
+  assert.ok(resolveObstacles(pos, 0.5), 'inside a house gets pushed');
+  assert.ok(!blockedAt(pos.x, pos.z, 0.49), 'and ends up outside');
+  const palm = PROPS.find((p) => p.kind === 'palm')!;
+  const q = { x: palm.x + 0.1, z: palm.z };
+  assert.ok(resolveObstacles(q, 0.5));
+  assert.ok(Math.hypot(q.x - palm.x, q.z - palm.z) >= 0.45 + 0.5 - 1e-9);
+});
+test('no pockets: obstacle pushing always frees a player-sized circle', () => {
+  for (let x = -CONFIG.arena.halfW; x <= CONFIG.arena.halfW; x += 0.15) {
+    for (let z = CONFIG.arena.zMin; z <= CONFIG.arena.zMax; z += 0.15) {
+      if (blockedAt(x, z, 0.001)) continue; // a centre inside a solid is unreachable
+      const p = { x, z };
+      resolveObstacles(p, CONFIG.player.radius);
+      resolveObstacles(p, CONFIG.player.radius);
+      assert.ok(!blockedAt(p.x, p.z, CONFIG.player.radius - 0.04), `stuck pocket near ${x.toFixed(2)},${z.toFixed(2)}`);
+    }
+  }
+});
+test('spawns land on clear dry ground, whatever the seed', () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const w = new World(seed);
+    const players = [0, 1, 0, 1].map((team, i) => w.addPlayer({ name: `p${i}`, token: `token-sp${i}xxx`, team: team as 0 | 1 }));
+    w.start();
+    for (const p of players) {
+      assert.ok(!blockedAt(p.x, p.z, CONFIG.player.radius - 1e-3), `player blocked (seed ${seed})`);
+      assert.ok(['grass', 'path'].includes(terrainAt(p.x, p.z)), `player in ${terrainAt(p.x, p.z)} (seed ${seed})`);
+    }
+    for (const c of w.chickens) {
+      assert.ok(!blockedAt(c.x, c.z, CONFIG.chicken.radius - 1e-3), `chicken blocked (seed ${seed})`);
+      assert.ok(['grass', 'path'].includes(terrainAt(c.x, c.z)), `chicken in ${terrainAt(c.x, c.z)} (seed ${seed})`);
+    }
+  }
+});
+
+/** A bot round; returns how often free chickens stood in water/mud, and checks nobody ever overlaps a solid. */
+function hazardRound(seed: number): { hazard: number; total: number } {
+  const w = new World(seed);
+  const bots = [0, 1, 0, 1].map((team, i) => w.addPlayer({ name: `b${i}`, token: `token-hz${i}xxx`, team: team as 0 | 1 }));
+  for (const b of bots) w.setInput(b.id, 0, 0, 0);
+  w.start();
+  const counters = new Map(bots.map((b) => [b.id, 0]));
+  let hazard = 0;
+  let total = 0;
+  for (let t = 0; t < 60 * CONFIG.tickHz && w.phase === 'playing'; t++) {
+    for (const b of bots) {
+      let best = Infinity;
+      let tx = 0;
+      let tz = 0;
+      if (b.carrying !== null) {
+        tx = w.cages[b.team].x;
+        tz = w.cages[b.team].z;
+      } else {
+        for (const c of w.chickens) {
+          if (c.state !== 'free') continue;
+          const d = Math.hypot(c.x - b.x, c.z - b.z);
+          if (d < best) [best, tx, tz] = [d, c.x, c.z];
+        }
+      }
+      const dx = tx - b.x;
+      const dz = tz - b.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const dive = b.carrying === null && best < 2.6 && ['idle', 'run'].includes(b.state);
+      const j = dive ? (counters.get(b.id)! + 1) & 0xffff : counters.get(b.id)!;
+      counters.set(b.id, j);
+      w.setInput(b.id, dx / len, -dz / len, j);
+    }
+    w.step(DT);
+    w.drainEvents();
+    for (const b of bots) assert.ok(!blockedAt(b.x, b.z, CONFIG.player.radius - 0.02), `player inside a solid at ${b.x},${b.z}`);
+    for (const c of w.chickens) {
+      if (c.state !== 'free') continue;
+      assert.ok(!blockedAt(c.x, c.z, CONFIG.chicken.radius - 0.02), `chicken inside a solid at ${c.x},${c.z}`);
+      total++;
+      const ter = terrainAt(c.x, c.z);
+      if (ter === 'water' || ter === 'mud') hazard++;
+    }
+  }
+  return { hazard, total };
+}
+test('players and chickens never overlap solids; chickens avoid water and mud', () => {
+  const sum = { hazard: 0, total: 0 };
+  const control = { hazard: 0, total: 0 };
+  const penalties = CONFIG.chickenTerrainPenalty as Record<string, number>; // mutable view, restored below
+  const saved = { ...penalties };
+  for (const seed of [3, 11, 42]) {
+    const a = hazardRound(seed);
+    sum.hazard += a.hazard;
+    sum.total += a.total;
+    for (const k of Object.keys(saved)) penalties[k] = 0;
+    const b = hazardRound(seed);
+    Object.assign(penalties, saved);
+    control.hazard += b.hazard;
+    control.total += b.total;
+  }
+  const f = sum.hazard / sum.total;
+  const fc = control.hazard / control.total;
+  console.log(`      time in water/mud: ${(f * 100).toFixed(2)}% (avoiding) vs ${(fc * 100).toFixed(2)}% (no avoidance)`);
+  assert.ok(f < fc * 0.6, 'chickens steer around hazards much more than the control');
 });
 
 console.log(`\n${passed} tests passed`);
